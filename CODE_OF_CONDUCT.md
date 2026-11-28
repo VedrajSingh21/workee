@@ -32,7 +32,12 @@ Examples of unacceptable behavior include:
 
 Community leaders are responsible for clarifying and enforcing our standards of acceptable behavior and will take appropriate and fair corrective action in response to any behavior that they deem inappropriate, threatening, offensive, or harmful.
 
-Community members are encouraged to report unacceptable behavior directly to the project maintainers. Note: Specific project enforcement contact channels are currently pending final repository configuration. In the interim, please use GitHub's repository moderation tools or contact the repository owner directly through authorized channels.
+Community members are encouraged to report unacceptable behavior directly using GitHub's built-in repository reporting and moderation mechanisms:
+
+* **Repository-Level Moderation:** Violations occurring in issues, pull requests, or discussions can be reported to repository maintainers by selecting **Report content** from the options menu (`...`) on the specific comment or item. Maintainers will review reported content in accordance with these standards.
+* **Platform-Level Abuse Reporting:** Violations that involve severe harassment, hate speech, threats of violence, or cross-repository abuse should be reported directly to GitHub Support via [GitHub Abuse Reporting](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam).
+
+*Note on Confidentiality:* Reports submitted via public issue comments or pull request threads are publicly visible. To report sensitive conduct concerns without public disclosure, please use GitHub's private reporting options where available or reach out to the repository maintainers through their public GitHub profiles.
 
 ---
 

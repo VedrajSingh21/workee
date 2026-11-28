@@ -27,7 +27,7 @@ commit_verification:
 runtime_environment:
   required_python_range: ">=3.7"
   verified_python_version: "3.12.14"
-  python_executable: "C:\\Users\\vedra\\AppData\\Roaming\\uv\\python\\cpython-3.12.14-windows-x86_64-none\\python.exe"
+  python_executable: "python"
   package_manager: "uv"
   package_manager_version: "0.12.8"
 
