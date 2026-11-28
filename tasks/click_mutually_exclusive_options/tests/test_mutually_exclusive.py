@@ -2,6 +2,12 @@ import os
 import pytest
 import click
 from click.core import ParameterSource
+from click.testing import CliRunner
+
+
+@pytest.fixture
+def runner():
+    return CliRunner()
 
 
 def test_tc01_cli_vs_cli_conflict_two_options(runner):

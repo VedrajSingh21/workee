@@ -3,7 +3,7 @@ set -e
 mkdir -p /logs/verifier
 cd /repo
 
-if pytest /tests/test_mutually_exclusive.py > /logs/verifier/test_output.log 2>&1; then
+if pytest --rootdir=/repo -rA /tests/test_mutually_exclusive.py > /logs/verifier/test_output.log 2>&1; then
     echo "1" > /logs/verifier/reward.txt
     echo "FEATURE_TESTS_PASSED"
     exit 0
