@@ -51,6 +51,7 @@ Target Repository (Pinned SHA)
 To maintain technical credibility, all capabilities are explicitly classified into three operational tiers:
 
 ### VERIFIED (Implemented, Tested & Empirically Validated)
+- **Repository Intake Engine:** Reusable production service (`src/task_factory/`) for immutable commit checkout, approved repository registry enforcement (`click`, `zod`, `jsoncpp`), strict 40-character hexadecimal commit validation, detached HEAD checkout verification, safe non-destructive workspace handling, atomic provenance emission, and CLI (`task-factory intake`). Validated by a 46-test deterministic unit test suite (`tests/unit/`).
 - **Harbor 0.25.0 CI Smoke Test:** Automated GitHub Actions workflow (`.github/workflows/harbor_smoke_test.yml`) running a containerized Harbor 0.25.0 smoke-test task (`tasks/harbor_smoke_test/`) under Docker with an oracle agent (`harbor_smoke_test__U2EN3eE`), passing with reward `1.0`.
 - **Click Candidate 1 Task Packaging & Remote CI Verification:** Fully packaged Harbor 0.25.x task (`tasks/click_mutually_exclusive_options/`) for Click 8.1.8 declarative `mutually_exclusive` option feature. Includes unified reference patch (`solution/implementation.patch`), 40-test regression and feature suite (`tests/test_mutually_exclusive.py`), zero Harbor lint findings, empirical G1 NOP classification (`API_SURFACE_ABSENCE`: 40 tests fail against unpatched Click baseline with `TypeError: Parameter.__init__() got an unexpected keyword argument 'mutually_exclusive'`), local Python 3.12 test validation (40 feature tests passed and 637 baseline regression tests passed against patched workspace), and containerized remote Harbor 0.25.0 Oracle validation in GitHub Actions (workflow run `46153522871` on `ubuntu-latest` using Docker; tested commit `650a1559d4790a65444e9e53e8aa921221edbaa8`, ancestor of `d8a342b`; trial `click_mutually_exclusive_options__xEM5uyy`; reward `1.0` in both `result.json` and raw verifier `reward.txt`; all 40 tests passed in 0.15s; smoke task Oracle also passed with reward `1.0`).
 - **Workflow Verifier Test Harness:** Dedicated CI test harness (`tests/ci/test_workflow_verifier.py`) providing 31 positive and negative test cases verifying ISO-8601 UTC timestamp ordering, single-directory discovery, and strict reward extraction.
@@ -90,6 +91,17 @@ coding-task-factory/
 │   ├── baseline.log                    # Verifiable raw test execution log for baseline Click
 │   ├── baseline_click.json             # Structured pytest test collection inventory
 │   └── click_mutually_exclusive_options_validation.json # Packaging & validation audit log
+├── pyproject.toml                      # Standard packaging configuration and pytest options
+├── src/
+│   └── task_factory/                   # Core task factory engine
+│       ├── __init__.py                 # Package exports
+│       ├── __main__.py                 # CLI execution entry point
+│       ├── cli.py                      # task-factory command-line interface
+│       ├── errors.py                   # Domain exceptions
+│       ├── git.py                      # Isolated Git subprocess operations
+│       ├── intake.py                   # Repository intake service and atomic provenance
+│       ├── models.py                   # Data models and commit SHA validation
+│       └── registry.py                 # Centralized approved repository registry
 ├── tasks/
 │   ├── click_mutually_exclusive_options/ # Packaged Click 8.1.8 feature task (Candidate 1)
 │   │   ├── environment/Dockerfile      # Container definition with pinned pytest==8.3.4
@@ -106,8 +118,14 @@ coding-task-factory/
 │       ├── instruction.md              # Task instruction
 │       └── task.toml                   # Harbor task definition
 ├── tests/
-│   └── ci/
-│       └── test_workflow_verifier.py   # 31-case test harness for CI workflow verifier
+│   ├── ci/
+│   │   └── test_workflow_verifier.py   # 31-case test harness for CI workflow verifier
+│   └── unit/                           # 46 deterministic unit tests for task factory core
+│       ├── test_cli.py
+│       ├── test_commit_validation.py
+│       ├── test_git_operations.py
+│       ├── test_intake_service.py
+│       └── test_registry.py
 ├── .gitignore                          # Excludes virtual environments, workspaces, and caches
 ├── requirements-ci.txt                 # Pinned dependencies for CI verifier (pyyaml==6.0.2)
 ├── 01_Complete_Project_Plan.md         # Internal architectural specification

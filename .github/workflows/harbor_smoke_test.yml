@@ -11,6 +11,9 @@ name: Harbor 0.25 Smoke Test Runner
       - 'tasks/click_mutually_exclusive_options/**'
       - '.github/workflows/harbor_smoke_test.yml'
       - 'tests/ci/**'
+      - 'tests/unit/**'
+      - 'src/**'
+      - 'pyproject.toml'
       - 'requirements-ci.txt'
   pull_request:
     branches:
@@ -44,6 +47,10 @@ jobs:
       - name: Execute Verification Test Harness (31 Empirical Scenarios)
         run: |
           python tests/ci/test_workflow_verifier.py
+
+      - name: Run Task Factory Unit Tests
+        run: |
+          PYTHONPATH=src pytest tests/unit -v
 
       - name: Lint Harbor Smoke Test Task
         run: |
