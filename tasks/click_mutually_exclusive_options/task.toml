@@ -1,0 +1,23 @@
+schema_version = "1.4"
+version = "1.0"
+
+[task]
+name = "click/mutually-exclusive-options"
+description = "Implement declarative mutually exclusive options support in Click"
+
+[metadata]
+author_name = "Innodata Track 1 Team"
+author_email = "participant@innodata.com"
+category = "feature"
+difficulty = "medium"
+tags = ["click", "cli", "python", "options"]
+
+[verifier]
+timeout_sec = 180.0
+environment_mode = "separate"
+
+[agent]
+timeout_sec = 300.0
+
+[environment]
+build_timeout_sec = 300.0

@@ -1,0 +1,73 @@
+{
+  "task_name": "click_mutually_exclusive_options",
+  "feature_description": "Declarative mutually exclusive options support in Click (@click.option(..., mutually_exclusive=[...]))",
+  "repository": {
+    "name": "click",
+    "owner": "pallets",
+    "url": "https://github.com/pallets/click.git",
+    "base_commit": "934813e4d421071a1b3db3973c02fe2721359a6e",
+    "base_version": "8.1.8"
+  },
+  "harbor": {
+    "version": "0.25.0",
+    "lint_status": "PASS",
+    "oracle_contract": "solution/solve.sh executes git apply /solution/implementation.patch; tests/test.sh writes 1 to /logs/verifier/reward.txt",
+    "host_docker_status": "UNAVAILABLE_ON_HOST_WINDOWS",
+    "ci_docker_workflow": ".github/workflows/harbor_smoke_test.yml",
+    "ci_job_name": "click-mutually-exclusive-oracle",
+    "ci_oracle_status": "NOT_RUN"
+  },
+  "runtime_environment": {
+    "python_executable": "C:\\Users\\vedra\\.local\\bin\\python3.12.exe",
+    "python_version": "3.12.14",
+    "pytest_version": "8.3.4"
+  },
+  "provenance": {
+    "patch_file": "tasks/click_mutually_exclusive_options/solution/implementation.patch",
+    "patch_sha256": "424669c1b53ad028db0852069bbeff24f62a20be228949052e99c40c8e778e97",
+    "patch_bytes": 9452,
+    "feature_test_file": "tasks/click_mutually_exclusive_options/tests/test_mutually_exclusive.py",
+    "feature_test_count": 40
+  },
+  "verification_gates": {
+    "G0_baseline": {
+      "status": "PASS",
+      "command": "python -m pytest tests -k 'not test_mutually_exclusive' -q",
+      "cwd": "workspace/click",
+      "exit_code": 0,
+      "summary": "637 passed, 12 skipped, 1 xfailed in 0.80s"
+    },
+    "G1_nop": {
+      "status": "PASS",
+      "classification": "API_SURFACE_ABSENCE",
+      "command": "python -m pytest tests/test_mutually_exclusive.py -q",
+      "cwd": "unpatched Click 8.1.8 baseline",
+      "exit_code": 1,
+      "summary": "40 failed with TypeError: Parameter.__init__() got an unexpected keyword argument 'mutually_exclusive'"
+    },
+    "G2_oracle": {
+      "status": "PASS",
+      "feature_tests": {
+        "command": "python -m pytest tests/test_mutually_exclusive.py -q",
+        "cwd": "workspace/click (patched)",
+        "exit_code": 0,
+        "summary": "40 passed in 0.05s"
+      },
+      "regression_tests": {
+        "command": "python -m pytest tests -k 'not test_mutually_exclusive' -q",
+        "cwd": "workspace/click (patched)",
+        "exit_code": 0,
+        "summary": "637 passed, 12 skipped, 1 xfailed in 0.80s"
+      }
+    },
+    "G5_novelty": {
+      "status": "PASS",
+      "rationale": "Click 8.1.8 lacks mutually_exclusive parameter on Option; verified absent at 934813e"
+    },
+    "G6_distinctness": {
+      "status": "NOT_RUN",
+      "rationale": "Single candidate; cross-task distinctness requires multiple candidate tasks"
+    }
+  },
+  "timestamp": "2026-11-28T13:40:00Z"
+}

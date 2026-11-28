@@ -52,6 +52,7 @@ To maintain technical credibility, all capabilities are explicitly classified in
 
 ### VERIFIED (Implemented, Tested & Empirically Validated)
 - **Harbor 0.25.0 CI Smoke Test:** Automated GitHub Actions workflow (`.github/workflows/harbor_smoke_test.yml`) running a containerized Harbor 0.25.0 smoke-test task (`tasks/harbor_smoke_test/`) under Docker with an oracle agent.
+- **Click Candidate 1 Task Packaging & CI Verification:** Fully packaged Harbor 0.25.x task (`tasks/click_mutually_exclusive_options/`) for Click 8.1.8 declarative `mutually_exclusive` option feature. Includes unified reference patch (`solution/implementation.patch`), 40-test regression and feature suite (`tests/test_mutually_exclusive.py`), zero Harbor lint findings, empirical NOP failure classification (`API_SURFACE_ABSENCE`), local Oracle pass (40 passed, 0 failed), and integrated Docker-based GitHub Actions CI verification.
 - **Workflow Verifier Test Harness:** Dedicated CI test harness (`tests/ci/test_workflow_verifier.py`) providing 31 positive and negative test cases verifying ISO-8601 UTC timestamp ordering, single-directory discovery, and strict reward extraction.
 - **Click 8.1.8 Baseline Reproducibility:** Exact test collection of 650 items (637 passed, 12 skipped, 1 xfailed, 0 failed) verified against pinned commit `934813e4d421071a1b3db3973c02fe2721359a6e` under Python 3.12 (documented in `evidence/baseline.log` and `evidence/baseline_click.json`).
 - **Target Repository Pinning:** Strict repository configuration schema (`config/repository.yaml`) enforcing 40-character commit SHAs, test framework specifications, and environment dependencies.
@@ -87,8 +88,17 @@ coding-task-factory/
 │   └── repository.yaml                 # Pinned target repository metadata and commit SHA
 ├── evidence/
 │   ├── baseline.log                    # Verifiable raw test execution log for baseline Click
-│   └── baseline_click.json             # Structured pytest test collection inventory
+│   ├── baseline_click.json             # Structured pytest test collection inventory
+│   └── click_mutually_exclusive_options_validation.json # Packaging & validation audit log
 ├── tasks/
+│   ├── click_mutually_exclusive_options/ # Packaged Click 8.1.8 feature task (Candidate 1)
+│   │   ├── environment/Dockerfile      # Container definition with pinned pytest==8.3.4
+│   │   ├── solution/implementation.patch # Unified reference implementation patch
+│   │   ├── solution/solve.sh           # Oracle reference solution applier
+│   │   ├── tests/test_mutually_exclusive.py # 40-test feature and regression test suite
+│   │   ├── tests/test.sh               # Harbor test verification script
+│   │   ├── instruction.md              # Evaluated agent task instruction
+│   │   └── task.toml                   # Harbor 0.25.x task definition (schema 1.4)
 │   └── harbor_smoke_test/              # Minimal working Harbor 0.25.0 task package
 │       ├── environment/Dockerfile      # Container definition
 │       ├── solution/solve.sh           # Oracle reference solution

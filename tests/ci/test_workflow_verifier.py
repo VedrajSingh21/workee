@@ -19,8 +19,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 WORKFLOW_FILE = REPO_ROOT / ".github/workflows/harbor_smoke_test.yml"
 
 
-def extract_workflow_script() -> str:
-    """Extracts the exact Python script embedded in the GitHub Actions workflow."""
+def extract_workflow_script(step_name: str = "Strict Verification of Harbor Execution & Rewards") -> str:
+    """Extracts the exact Python script embedded in a specific workflow verification step."""
     if not WORKFLOW_FILE.is_file():
         raise FileNotFoundError(f"Workflow file not found at: {WORKFLOW_FILE}")
 
@@ -30,18 +30,14 @@ def extract_workflow_script() -> str:
     steps = wf["jobs"]["harbor-smoke-test"]["steps"]
     verify_step = None
     for step in steps:
-        if step.get("name") == "Strict Verification of Harbor Execution & Rewards":
+        if step.get("name") == step_name:
             verify_step = step
             break
 
     if not verify_step:
-        raise ValueError("Could not find 'Strict Verification of Harbor Execution & Rewards' step in workflow")
+        raise ValueError(f"Could not find '{step_name}' step in workflow")
 
     run_cmd = verify_step["run"]
-    # The run command format is:
-    # python - << 'EOF'
-    # <code>
-    # EOF
     start_marker = "<< 'EOF'\n"
     end_marker = "\nEOF"
     start_idx = run_cmd.find(start_marker)
@@ -94,9 +90,38 @@ def create_base_environment(test_root: Path, trial_name: str = "innodata-smoke-t
     return job_dir, trial_dir, result_file, reward_file, result_data
 
 
+def verify_workflow_structure():
+    """Validates required structural properties of the workflow YAML."""
+    with open(WORKFLOW_FILE, "r", encoding="utf-8") as f:
+        wf = yaml.safe_load(f)
+
+    # 1. Harbor version pin
+    steps = wf["jobs"]["harbor-smoke-test"]["steps"]
+    install_step = next(s for s in steps if "Install uv" in s.get("name", ""))
+    assert "harbor==0.25.0" in install_step["run"], "Harbor must remain pinned to 0.25.0"
+
+    # 2. PR trigger has no path filter (reliability rule)
+    assert "pull_request" in wf["on"], "pull_request trigger must be present"
+    assert "paths" not in wf["on"]["pull_request"], "pull_request trigger must not have path filtering"
+
+    # 3. Push trigger path filter includes Click candidate
+    assert "push" in wf["on"] and "paths" in wf["on"]["push"], "push trigger must contain path filtering"
+    assert "tasks/click_mutually_exclusive_options/**" in wf["on"]["push"]["paths"], "push paths must include tasks/click_mutually_exclusive_options/**"
+
+    # 4. Check for Click Candidate 1 lint and oracle execution steps
+    step_names = [s.get("name") for s in steps]
+    assert "Lint Click Mutually Exclusive Options Task" in step_names, "Missing Click task lint step"
+    assert "Execute Oracle Agent on Click Mutually Exclusive Options Task" in step_names, "Missing Click Oracle execution step"
+    assert "Strict Verification of Click Candidate Execution & Rewards" in step_names, "Missing Click verification step"
+    assert "Upload Harbor Execution Artifacts" in step_names, "Missing artifact upload step"
+    print("Workflow Structural Invariants: ALL 6 CHECKS PASSED")
+
+
 def main():
-    script_code = extract_workflow_script()
-    print("SUCCESS: Extracted verification script directly from workflow YAML.")
+    verify_workflow_structure()
+
+    script_code = extract_workflow_script("Strict Verification of Harbor Execution & Rewards")
+    print("SUCCESS: Extracted smoke test verification script directly from workflow YAML.")
     print(f"Script length: {len(script_code)} characters, {len(script_code.splitlines())} lines.\n")
 
     cases = []

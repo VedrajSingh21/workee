@@ -1,0 +1,230 @@
+diff --git a/src/click/core.py b/src/click/core.py
+index e630501..ef1faec 100644
+--- a/src/click/core.py
++++ b/src/click/core.py
+@@ -1405,17 +1405,157 @@ class Command(BaseCommand):
+             with formatter.indentation():
+                 formatter.write_text(epilog)
+ 
++    def _resolve_mutually_exclusive(self, ctx: Context) -> None:
++        """Resolve and validate mutually exclusive relationships between options."""
++        params = self.get_params(ctx)
++
++        # Clear any previously resolved sets on options
++        for p in params:
++            if isinstance(p, Option):
++                p._resolved_mutually_exclusive.clear()
++
++        # Build identifier mappings
++        # Map: exact flag string -> param
++        flag_map: t.Dict[str, "Option"] = {}
++        # Map: param name -> param
++        name_map: t.Dict[str, "Parameter"] = {}
++
++        for p in params:
++            if p.name:
++                name_map[p.name] = p
++            if isinstance(p, Option):
++                for flag in p.opts:
++                    flag_map[flag] = p
++                for flag in p.secondary_opts:
++                    flag_map[flag] = p
++
++        for p in params:
++            if not isinstance(p, Option) or not p.mutually_exclusive:
++                continue
++
++            for target in p.mutually_exclusive:
++                partner: t.Optional["Option"] = None
++
++                # Disambiguation strategy:
++                # 1. If target starts with a dash, prioritize flag_map
++                # 2. If target does not start with a dash, prioritize name_map
++                if target.startswith("-"):
++                    if target in flag_map:
++                        partner = flag_map[target]
++                    elif target in name_map:
++                        cand = name_map[target]
++                        if not isinstance(cand, Option):
++                            raise ValueError(
++                                f"Parameter '{target}' is an Argument. Mutually exclusive targets must be Options."
++                            )
++                        partner = cand
++                else:
++                    if target in name_map:
++                        cand = name_map[target]
++                        if not isinstance(cand, Option):
++                            raise ValueError(
++                                f"Parameter '{target}' is an Argument. Mutually exclusive targets must be Options."
++                            )
++                        partner = cand
++                    elif target in flag_map:
++                        partner = flag_map[target]
++
++                if partner is None:
++                    # Check if target refers to an argument without leading dash
++                    opt_label = p.opts[-1] if p.opts else p.name
++                    raise ValueError(
++                        f"Option '{opt_label}' declared mutually exclusive target '{target}' which does not exist on command '{self.name}'."
++                    )
++
++                if partner is p:
++                    opt_label = p.opts[-1] if p.opts else p.name
++                    raise ValueError(
++                        f"Option '{opt_label}' cannot be mutually exclusive with itself."
++                    )
++
++                # Add symmetric edge
++                p._resolved_mutually_exclusive.add(partner)
++                partner._resolved_mutually_exclusive.add(p)
++
++    def _validate_mutually_exclusive(
++        self, ctx: Context, param_order: t.Sequence["Parameter"]
++    ) -> None:
++        """Check for mutual exclusion violations among present options."""
++        if ctx.resilient_parsing:
++            return
++
++        present_sources = {
++            ParameterSource.COMMANDLINE,
++            ParameterSource.ENVIRONMENT,
++            ParameterSource.PROMPT,
++        }
++
++        # Collect options that are present
++        present_options: t.List[Option] = []
++        for p in self.get_params(ctx):
++            if isinstance(p, Option):
++                source = ctx.get_parameter_source(p.name)  # type: ignore
++                if source in present_sources:
++                    present_options.append(p)
++
++        if len(present_options) < 2:
++            return
++
++        # Find active conflict vertices: present options that have a conflict with another present option
++        conflict_map: t.Dict[Option, t.List[Option]] = {}
++        for opt in present_options:
++            conflicts = [other for other in opt._resolved_mutually_exclusive if other in present_options]
++            if conflicts:
++                conflict_map[opt] = conflicts
++
++        if not conflict_map:
++            return
++
++        # Anchor selection:
++        # Prioritize the option that appeared earliest on CLI (param_order), then declaration order
++        def sort_anchor(item: Option) -> t.Tuple[bool, float, int]:
++            source = ctx.get_parameter_source(item.name)  # type: ignore
++            is_cmd = source is ParameterSource.COMMANDLINE
++            try:
++                cmd_idx: float = param_order.index(item)
++            except ValueError:
++                cmd_idx = float("inf")
++            try:
++                decl_idx = self.params.index(item)
++            except ValueError:
++                decl_idx = 9999
++            return (not is_cmd, cmd_idx, decl_idx)
++
++        anchor = min(conflict_map.keys(), key=sort_anchor)
++        partners = conflict_map[anchor]
++
++        # Sort conflicting partners alphabetically by canonical flag name
++        sorted_partners = sorted(partners, key=lambda x: x.opts[-1] if x.opts else x.name)
++
++        anchor_name = anchor.opts[-1] if anchor.opts else anchor.name
++        partner_names = [f"'{p.opts[-1] if p.opts else p.name}'" for p in sorted_partners]
++
++        if len(partner_names) == 1:
++            msg = f"Option '{anchor_name}' is mutually exclusive with option {partner_names[0]}."
++        else:
++            msg = f"Option '{anchor_name}' is mutually exclusive with options {', '.join(partner_names)}."
++
++        raise UsageError(msg, ctx=ctx)
++
+     def parse_args(self, ctx: Context, args: t.List[str]) -> t.List[str]:
+         if not args and self.no_args_is_help and not ctx.resilient_parsing:
+             echo(ctx.get_help(), color=ctx.color)
+             ctx.exit()
+ 
++        self._resolve_mutually_exclusive(ctx)
+         parser = self.make_parser(ctx)
+         opts, args, param_order = parser.parse_args(args=args)
+ 
+         for param in iter_params_for_processing(param_order, self.get_params(ctx)):
+             value, args = param.handle_parse_result(ctx, opts, args)
+ 
++        self._validate_mutually_exclusive(ctx, param_order)
++
+         if args and not ctx.allow_extra_args and not ctx.resilient_parsing:
+             ctx.fail(
+                 ngettext(
+@@ -2530,6 +2670,7 @@ class Option(Parameter):
+         hidden: bool = False,
+         show_choices: bool = True,
+         show_envvar: bool = False,
++        mutually_exclusive: t.Optional[t.Sequence[str]] = None,
+         **attrs: t.Any,
+     ) -> None:
+         if help:
+@@ -2608,6 +2749,37 @@ class Option(Parameter):
+         self.show_choices = show_choices
+         self.show_envvar = show_envvar
+ 
++        if mutually_exclusive is not None:
++            if isinstance(mutually_exclusive, str) or not isinstance(
++                mutually_exclusive, t.Sequence
++            ):
++                raise TypeError(
++                    "mutually_exclusive must be a sequence of strings, not a bare string."
++                )
++
++            for target in mutually_exclusive:
++                if not isinstance(target, str):
++                    raise TypeError(
++                        "mutually_exclusive elements must be strings."
++                    )
++                if (
++                    target == self.name
++                    or target in self.opts
++                    or target in self.secondary_opts
++                ):
++                    opt_label = self.opts[-1] if self.opts else self.name
++                    raise ValueError(
++                        f"Option '{opt_label}' cannot be mutually exclusive with itself."
++                    )
++
++            self.mutually_exclusive: t.Optional[t.Tuple[str, ...]] = tuple(
++                mutually_exclusive
++            )
++        else:
++            self.mutually_exclusive = None
++
++        self._resolved_mutually_exclusive: t.Set["Option"] = set()
++
+         if __debug__:
+             if self.nargs == -1:
+                 raise TypeError("nargs=-1 is not supported for options.")
+@@ -2965,8 +3137,19 @@ class Option(Parameter):
+             and (self.required or self.prompt_required)
+             and not ctx.resilient_parsing
+         ):
+-            value = self.prompt_for_value(ctx)
+-            source = ParameterSource.PROMPT
++            # Check if any mutually exclusive partner has an active CLI or environment value
++            suppress_prompt = False
++            for partner in self._resolved_mutually_exclusive:
++                if partner.name in opts:
++                    suppress_prompt = True
++                    break
++                if partner.resolve_envvar_value(ctx) is not None:
++                    suppress_prompt = True
++                    break
++
++            if not suppress_prompt:
++                value = self.prompt_for_value(ctx)
++                source = ParameterSource.PROMPT
+ 
+         return value, source
+ 

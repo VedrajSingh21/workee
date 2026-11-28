@@ -8,6 +8,7 @@ name: Harbor 0.25 Smoke Test Runner
       - 'ci-harbor-smoke-test'
     paths:
       - 'tasks/harbor_smoke_test/**'
+      - 'tasks/click_mutually_exclusive_options/**'
       - '.github/workflows/harbor_smoke_test.yml'
       - 'tests/ci/**'
       - 'requirements-ci.txt'
@@ -48,7 +49,11 @@ jobs:
         run: |
           python -c "from harbor.cli.main import app; import sys; sys.argv=['harbor', 'lint', 'tasks/harbor_smoke_test']; app()"
 
-      - name: Execute Oracle Agent via Harbor
+      - name: Lint Click Mutually Exclusive Options Task
+        run: |
+          python -c "from harbor.cli.main import app; import sys; sys.argv=['harbor', 'lint', 'tasks/click_mutually_exclusive_options']; app()"
+
+      - name: Execute Oracle Agent on Smoke Test Task
         run: |
           python -c "from harbor.cli.main import app; import sys; sys.argv=['harbor', 'run', '--path', 'tasks/harbor_smoke_test', '--agent', 'oracle', '--job-name', 'smoke-oracle']; app()"
 
@@ -59,7 +64,7 @@ jobs:
           from datetime import datetime, timezone
           from pathlib import Path
 
-          print("=== STRICT HARBOR CI VERIFICATION ===")
+          print("=== STRICT HARBOR CI VERIFICATION (SMOKE TEST) ===")
 
           job_dir = Path("jobs/smoke-oracle")
           if not job_dir.is_dir():
@@ -239,6 +244,110 @@ jobs:
               sys.exit(1)
 
           print("SUCCESS: Deterministic Harbor Oracle Smoke Test verified with reward 1.0 across both disk and result.json!")
+          EOF
+
+      - name: Execute Oracle Agent on Click Mutually Exclusive Options Task
+        run: |
+          python -c "from harbor.cli.main import app; import sys; sys.argv=['harbor', 'run', '--path', 'tasks/click_mutually_exclusive_options', '--agent', 'oracle', '--job-name', 'click-mutually-exclusive-oracle']; app()"
+
+      - name: Strict Verification of Click Candidate Execution & Rewards
+        run: |
+          python - << 'EOF'
+          import sys, json, os, math
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          print("=== STRICT HARBOR CI VERIFICATION (CLICK CANDIDATE 1) ===")
+
+          job_dir = Path("jobs/click-mutually-exclusive-oracle")
+          if not job_dir.is_dir():
+              print(f"FATAL: Job directory '{job_dir}' does not exist or is not a directory.")
+              sys.exit(1)
+
+          child_dirs = [d for d in job_dir.iterdir() if d.is_dir()]
+          child_names = [d.name for d in child_dirs]
+
+          if len(child_dirs) != 1:
+              print(f"FATAL: Expected exactly 1 child directory in {job_dir}, but found {len(child_dirs)}. Present: {child_names}")
+              sys.exit(1)
+
+          trial_dir = child_dirs[0]
+          print(f"Discovered Deterministic Trial Directory: {trial_dir}")
+
+          if trial_dir.name.startswith("."):
+              print(f"FATAL: Trial directory '{trial_dir.name}' cannot be a hidden directory.")
+              sys.exit(1)
+
+          result_path = trial_dir / "result.json"
+          if not result_path.is_file():
+              print(f"FATAL: Missing result.json at {result_path}")
+              sys.exit(1)
+
+          with open(result_path, "r", encoding="utf-8") as f:
+              try:
+                  result_data = json.load(f)
+              except json.JSONDecodeError as e:
+                  print(f"FATAL: Malformed JSON in result.json: {e}")
+                  sys.exit(1)
+
+          if not isinstance(result_data, dict):
+              print(f"FATAL: result.json must be a JSON object, got {type(result_data).__name__}")
+              sys.exit(1)
+
+          for field in ["task_name", "trial_name", "agent_info", "started_at", "finished_at"]:
+              if field not in result_data:
+                  print(f"FATAL: Mandatory field '{field}' is missing from result.json")
+                  sys.exit(1)
+
+          task_name = result_data["task_name"]
+          if task_name != "click/mutually-exclusive-options":
+              print(f"FATAL: Unexpected task_name: {task_name!r} (expected 'click/mutually-exclusive-options')")
+              sys.exit(1)
+
+          trial_name = result_data["trial_name"]
+          if trial_name != trial_dir.name:
+              print(f"FATAL: trial_name in result.json ({trial_name!r}) does not match directory name ({trial_dir.name!r})")
+              sys.exit(1)
+
+          agent_info = result_data["agent_info"]
+          if not isinstance(agent_info, dict) or agent_info.get("name") != "oracle":
+              print(f"FATAL: Unexpected agent_info: {agent_info!r} (expected dict with name 'oracle')")
+              sys.exit(1)
+
+          if "exception_info" not in result_data:
+              print("FATAL: Mandatory field 'exception_info' is missing from result.json")
+              sys.exit(1)
+
+          if result_data["exception_info"] is not None:
+              print(f"FATAL: Trial failed with exception: {result_data['exception_info']}")
+              sys.exit(1)
+
+          if "verifier_result" not in result_data:
+              print("FATAL: Mandatory field 'verifier_result' is missing from result.json")
+              sys.exit(1)
+
+          verifier_result = result_data["verifier_result"]
+          rewards_dict = verifier_result.get("rewards")
+          if not isinstance(rewards_dict, dict) or not rewards_dict or "reward" not in rewards_dict:
+              print(f"FATAL: 'reward' key missing from verifier_result.rewards: {rewards_dict}")
+              sys.exit(1)
+
+          recorded_reward = float(rewards_dict["reward"])
+          if recorded_reward != 1.0:
+              print(f"FATAL: Recorded reward in result.json is {recorded_reward}, expected exactly 1.0")
+              sys.exit(1)
+
+          reward_txt_path = trial_dir / "verifier" / "reward.txt"
+          if not reward_txt_path.is_file():
+              print(f"FATAL: Missing raw reward file at {reward_txt_path}")
+              sys.exit(1)
+
+          raw_reward_str = reward_txt_path.read_text(encoding="utf-8").strip()
+          if float(raw_reward_str) != 1.0:
+              print(f"FATAL: Raw reward on disk is {raw_reward_str}, expected exactly 1.0")
+              sys.exit(1)
+
+          print("SUCCESS: Click Mutually Exclusive Options task verified with reward 1.0!")
           EOF
 
       - name: Upload Harbor Execution Artifacts
