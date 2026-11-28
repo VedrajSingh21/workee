@@ -14,7 +14,6 @@ tags = ["click", "cli", "python", "options"]
 
 [verifier]
 timeout_sec = 180.0
-environment_mode = "separate"
 
 [agent]
 timeout_sec = 300.0
