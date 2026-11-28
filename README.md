@@ -1,0 +1,190 @@
+# Coding Task Factory
+
+An open-source, verification-first framework for creating and validating real-world coding benchmark tasks from public software repositories.
+
+---
+
+## 1. Overview & Problem Statement
+
+Modern coding-agent benchmarks (such as SWE-bench, HumanEval, and synthetic problem sets) face three critical bottlenecks:
+1. **Benchmark Data Contamination:** Public training datasets frequently memorize existing evaluation sets, inflating reported model reasoning abilities.
+2. **Brittle Synthetic Problems:** Synthetic puzzles fail to replicate the architectural depth, multi-file interactions, and backwards-compatibility constraints of mature codebases.
+3. **Flawed Evaluation Harnesses:** Many benchmark tasks suffer from underspecified instructions, weak test suites that allow vacuous passes, or unpinned dependencies that break over time.
+
+**Coding Task Factory** addresses these limitations by establishing a reproducible, verification-first pipeline. Rather than generating static puzzle tasks, the factory anchors on established open-source repositories at exact, pinned Git commits. It identifies substantive, previously unimplemented feature opportunities, develops reference solutions and comprehensive regression suites, packages them into standard [Harbor 0.25.x](https://github.com/laude-institute/harbor) benchmark containers, and verifies task integrity through multi-stage empirical execution gates.
+
+---
+
+## 2. Verification-First Pipeline Architecture
+
+Every candidate task created by Coding Task Factory progresses through a sequential, gated validation pipeline:
+
+```
+Target Repository (Pinned SHA)
+  │
+  ▼
+[Stage 1] Repository Intake & Baseline Verification (Gate G0)
+  │       Confirm clean checkout and 100% native test pass
+  ▼
+[Stage 2] Architecture Analysis & Feature Discovery
+  │       AST inspection, public API review, candidate inventory
+  ▼
+[Stage 3] Candidate Specification & Scope Freeze
+  │       Technical specification, non-transitivity & conflict semantics
+  ▼
+[Stage 4] Reference Solution & Feature Test Authoring
+  │       Unified patch generation and comprehensive test suite
+  ▼
+[Stage 5] Empirical Verification Gates
+  │       ├── Gate G1 (Negative / NOP Check): Unpatched code fails tests
+  │       ├── Gate G2 (Positive / Oracle Check): Patched code passes tests
+  │       └── Gate G3 (Regression Check): Full existing test suite passes
+  ▼
+[Stage 6] Harbor Task Packaging & CI Validation
+          Packaging task.toml, Docker environment, tests, and verifier
+```
+
+---
+
+## 3. Current Implementation Status
+
+To maintain technical credibility, all capabilities are explicitly classified into three operational tiers:
+
+### VERIFIED (Implemented, Tested & Empirically Validated)
+- **Harbor 0.25.0 CI Smoke Test:** Automated GitHub Actions workflow (`.github/workflows/harbor_smoke_test.yml`) running a containerized Harbor 0.25.0 smoke-test task (`tasks/harbor_smoke_test/`) under Docker with an oracle agent.
+- **Workflow Verifier Test Harness:** Dedicated CI test harness (`tests/ci/test_workflow_verifier.py`) providing 31 positive and negative test cases verifying ISO-8601 UTC timestamp ordering, single-directory discovery, and strict reward extraction.
+- **Click 8.1.8 Baseline Reproducibility:** Exact test collection of 650 items (637 passed, 12 skipped, 1 xfailed, 0 failed) verified against pinned commit `934813e4d421071a1b3db3973c02fe2721359a6e` under Python 3.12 (documented in `evidence/baseline.log` and `evidence/baseline_click.json`).
+- **Target Repository Pinning:** Strict repository configuration schema (`config/repository.yaml`) enforcing 40-character commit SHAs, test framework specifications, and environment dependencies.
+
+### ANALYZED (Researched, Specified & Documented)
+- **Click Feature Opportunities:** Source-level architectural analysis of Click 8.1.8 (`03_Feature_Inventory.md`), identifying 4 candidates:
+  - *Candidate 1:* Declarative Mutually Exclusive Options (`click.Option`).
+  - *Candidate 2:* Mutually Inclusive / Dependent Options.
+  - *Candidate 3:* Negatable Flags with Explicit Values.
+  - *Candidate 4:* Deprecation Warning Lifecycle Metadata.
+- **Candidate 1 Technical Specification:** Full architectural specification covering two-tier validation, non-transitive conflict graph semantics, `ParameterSource` presence detection, pre-prompt inspection, and error formatting contracts.
+- **Local Candidate 1 Exploration:** Manual exploration of Candidate 1 conducted in local development workspace (`workspace/click/`, ignored from version control).
+
+### PLANNED (Roadmap Architecture)
+- **Automated Repository Intelligence Engine:** Automatic AST-based parsing and feature opportunity extraction without manual source inspection.
+- **Automated Task Generator Pipeline:** End-to-end automated generation of reference patches, test suites, and task instructions from raw repository commits.
+- **Multi-Repository Adapter Expansion:** Adapters for additional permitted competition repositories beyond Click.
+- **Automated Harbor Packaging Engine:** Command-line exporter transforming verified local task artifacts into distributable Harbor packages.
+- **Operator Metrics Dashboard:** Interactive user interface for inspecting task validation status, gate outcomes, and candidate inventories.
+
+---
+
+## 4. Repository Structure
+
+```
+coding-task-factory/
+├── .github/
+│   ├── workflows/
+│   │   └── harbor_smoke_test.yml       # GitHub Actions CI workflow (9-step pipeline)
+│   ├── ISSUE_TEMPLATE/                 # Structured bug and feature request templates
+│   └── PULL_REQUEST_TEMPLATE.md        # Pull request verification checklist
+├── config/
+│   └── repository.yaml                 # Pinned target repository metadata and commit SHA
+├── evidence/
+│   ├── baseline.log                    # Verifiable raw test execution log for baseline Click
+│   └── baseline_click.json             # Structured pytest test collection inventory
+├── tasks/
+│   └── harbor_smoke_test/              # Minimal working Harbor 0.25.0 task package
+│       ├── environment/Dockerfile      # Container definition
+│       ├── solution/solve.sh           # Oracle reference solution
+│       ├── tests/test.sh               # Task test verification script
+│       ├── instruction.md              # Task instruction
+│       └── task.toml                   # Harbor task definition
+├── tests/
+│   └── ci/
+│       └── test_workflow_verifier.py   # 31-case test harness for CI workflow verifier
+├── .gitignore                          # Excludes virtual environments, workspaces, and caches
+├── requirements-ci.txt                 # Pinned dependencies for CI verifier (pyyaml==6.0.2)
+├── 01_Complete_Project_Plan.md         # Internal architectural specification
+├── 02_Phases_and_Roadmap.md            # Project milestone roadmap
+├── 03_Feature_Inventory.md             # Click 8.1.8 candidate feature inventory
+├── 04_Rules_Do_and_Donts.md            # Engineering invariants and strict rules
+├── IMPLEMENTATION_PLAN.md              # Phase 0 implementation specification
+├── PHASE_0_FINAL_VERIFICATION.md       # Empirical verification record for Phase 0
+├── PROJECT_UNDERSTANDING.md            # Problem analysis and benchmark requirements
+└── TECHNICAL_RISK_REGISTER.md          # 10 identified technical risks and mitigations
+```
+
+---
+
+## 5. Technology Stack & Prerequisites
+
+Supported and verified on the following toolchain:
+- **Python:** 3.12 (CPython 3.12.14 verified)
+- **Package Management:** `pip` or `uv`
+- **Container Runtime:** Docker (required for Harbor containerized execution)
+- **Benchmark Platform:** [Harbor 0.25.0](https://github.com/laude-institute/harbor)
+- **Test Runner:** `pytest` (8.3.x)
+- **Continuous Integration:** GitHub Actions (`ubuntu-latest`)
+
+---
+
+## 6. Installation & Local Verification
+
+### Step 1: Clone Repository
+```bash
+git clone https://github.com/VedrajSingh21/coding-task-factory.git
+cd coding-task-factory
+```
+
+### Step 2: Set Up Python Environment
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate  # On Linux/macOS
+```
+*Note on Windows:* If script execution policy or Application Control restricts `.venv\Scripts\Activate.ps1`, you can invoke the virtual environment's Python executable directly:
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-ci.txt
+```
+Otherwise, activate the environment and install dependencies:
+```bash
+pip install -r requirements-ci.txt
+```
+
+### Step 3: Run the Workflow Verifier Harness
+The repository includes a dedicated harness that validates the exact verification logic executed in GitHub Actions:
+```bash
+python tests/ci/test_workflow_verifier.py
+```
+*Expected Output:*
+```
+============================================================
+Running Workflow Verifier Test Suite (31 cases)
+============================================================
+PASS: test_01_valid_trial_success
+...
+PASS: test_31_non_dir_child_rejected
+============================================================
+Ran 31 tests: 31 passed, 0 failed
+Workflow verification logic verified against all cases.
+============================================================
+```
+
+### Step 4: Run Harbor Smoke Test (Requires Docker)
+If Docker is running locally and you wish to run the containerized Harbor smoke test, install Harbor alongside the pinned CI requirements to preserve `pyyaml==6.0.2` dependency integrity:
+```bash
+pip install harbor==0.25.0 -r requirements-ci.txt
+harbor lint tasks/harbor_smoke_test
+harbor run --agent oracle tasks/harbor_smoke_test
+```
+
+---
+
+## 7. Community & Contribution
+
+We welcome contributions focused on task verification methodology, repository adapters, and robust test harnesses.
+- **Contributing Guidelines:** See [CONTRIBUTING.md](CONTRIBUTING.md).
+- **Code of Conduct:** See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+- **Security Policy:** See [SECURITY.md](SECURITY.md).
+- **Change History:** See [CHANGELOG.md](CHANGELOG.md).
+
+---
+
+## 8. License
+
+MIT License — see [LICENSE](LICENSE).
