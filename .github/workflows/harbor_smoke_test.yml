@@ -15,11 +15,6 @@ name: Harbor 0.25 Smoke Test Runner
     branches:
       - 'main'
       - 'ci-harbor-smoke-test'
-    paths:
-      - 'tasks/harbor_smoke_test/**'
-      - '.github/workflows/harbor_smoke_test.yml'
-      - 'tests/ci/**'
-      - 'requirements-ci.txt'
 
 jobs:
   harbor-smoke-test:
