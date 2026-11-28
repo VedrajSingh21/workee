@@ -1,0 +1,54 @@
+# Repository Configuration & Verification: Click
+# Track 1: Coding Task Factory (Innodata AI Hackathon)
+
+repository:
+  name: "click"
+  owner: "pallets"
+  url: "https://github.com/pallets/click.git"
+  license: "BSD-3-Clause"
+  language: "python"
+  build_backend: "flit_core.buildapi"
+
+commit_verification:
+  prompt_proposed_commit: "0f45447b97c41c7b39987814e2ab900b91cb34ad"
+  prompt_proposed_status: "INVALID_DOES_NOT_EXIST"
+  prompt_proposed_notes: "Git returned 'fatal: unable to read tree'; SHA-1 object does not exist in git history or any remote branch."
+
+  verified_base_commit: "934813e4d421071a1b3db3973c02fe2721359a6e"
+  verified_base_tag: "8.1.8"
+  verified_release_date: "2024-12-19"
+  verified_status: "VERIFIED_STABLE_RELEASE"
+  verified_notes: "Official release version 8.1.8 with modern pyproject.toml and full Python 3.12 test suite stability."
+
+  alternative_commit: "874ca2bc1c30d93a4ac6e36a15ed685eafe89097"
+  alternative_tag: "8.1.7"
+  alternative_release_date: "2023-08-17"
+
+runtime_environment:
+  required_python_range: ">=3.7"
+  verified_python_version: "3.12.14"
+  python_executable: "C:\\Users\\vedra\\AppData\\Roaming\\uv\\python\\cpython-3.12.14-windows-x86_64-none\\python.exe"
+  package_manager: "uv"
+  package_manager_version: "0.12.8"
+
+dependencies:
+  runtime:
+    - "colorama>=0.4.6"
+  testing:
+    - "pytest==8.3.4"
+    - "iniconfig==2.3.1"
+    - "packaging==26.4"
+    - "pluggy==1.7.0"
+
+test_configuration:
+  runner: "pytest"
+  command: "pytest -v --tb=short"
+  test_directory: "tests"
+  total_tests_collected: 650
+  baseline_passed: 637
+  baseline_failed: 0
+  baseline_skipped: 12
+  baseline_xfailed: 1
+  baseline_duration_seconds: 9.24
+  baseline_exit_code: 0
+  baseline_verified: true

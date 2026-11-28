@@ -1,0 +1,58 @@
+{
+  "repository": {
+    "name": "click",
+    "owner": "pallets",
+    "url": "https://github.com/pallets/click.git",
+    "license": "BSD-3-Clause",
+    "commit_sha": "934813e4d421071a1b3db3973c02fe2721359a6e",
+    "release_tag": "8.1.8",
+    "proposed_sha_in_prompt": "0f45447b97c41c7b39987814e2ab900b91cb34ad",
+    "proposed_sha_status": "DOES_NOT_EXIST"
+  },
+  "environment": {
+    "os": "Windows 11 (win32)",
+    "host_python_version": "3.14.0a6 (cpython-3.14.6)",
+    "host_python_compatible": false,
+    "host_python_failure_reasons": [
+      "test_light_imports: ctypes._layout internal module violates ALLOWED_IMPORTS whitelist in Python 3.14",
+      "test_filename_formatting: ntpath.basename raises UnicodeDecodeError on byte paths in Python 3.14"
+    ],
+    "verified_python_version": "3.12.14",
+    "python_executable": "C:\\Users\\vedra\\AppData\\Roaming\\uv\\python\\cpython-3.12.14-windows-x86_64-none\\python.exe",
+    "package_manager": "uv 0.12.8",
+    "test_runner": "pytest 8.3.4",
+    "pluggy_version": "1.7.0"
+  },
+  "baseline_execution": {
+    "timestamp": "2026-11-27T17:10:34Z",
+    "command": "python -m pytest -v --tb=short",
+    "exit_code": 0,
+    "total_collected": 650,
+    "passed": 637,
+    "failed": 0,
+    "skipped": 12,
+    "xfailed": 1,
+    "duration_seconds": 9.24,
+    "skipped_breakdown": {
+      "windows_platform_file_permission_tests": [
+        "tests/test_utils.py::test_open_file_atomic_permissions_existing_file[256]",
+        "tests/test_utils.py::test_open_file_atomic_permissions_existing_file[292]",
+        "tests/test_utils.py::test_open_file_atomic_permissions_existing_file[384]",
+        "tests/test_utils.py::test_open_file_atomic_permissions_existing_file[420]",
+        "tests/test_utils.py::test_open_file_atomic_permissions_new_file"
+      ],
+      "windows_prompt_abort_and_stderr": [
+        "tests/test_utils.py::test_prompts_abort",
+        "tests/test_utils.py::test_echo_writing_to_standard_error"
+      ],
+      "terminal_and_unicode_tests": [
+        "tests/test_termui.py (3 tests)",
+        "tests/test_types.py (2 tests)"
+      ]
+    },
+    "xfailed_breakdown": {
+      "tests/test_chain.py::test_chained_command_args_order": "Upstream Click known xfail marker"
+    },
+    "verdict": "VERIFIED_GENUINE_BASELINE_PASS"
+  }
+}

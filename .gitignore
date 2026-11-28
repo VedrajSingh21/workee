@@ -1,0 +1,21 @@
+# Virtual Environments & Python
+.venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.pytest_cache/
+
+# Local Workspaces & External Artifacts
+workspace/
+tools/harbor_0_25_src/
+jobs/
+dist/
+build/
+*.egg-info/
+
+# OS and IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
