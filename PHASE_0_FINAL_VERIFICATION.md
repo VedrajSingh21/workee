@@ -53,10 +53,10 @@ git log -1 --format="%H%n%an%n%ad%n%s"
 
 ## 3. Baseline Evidence Verification
 
-The evidence recorded in [evidence/baseline_click.json](file:///c:/Users/vedra/OneDrive/Documents/My%20Projects/Innodata%20hackthon/evidence/baseline_click.json) matches [evidence/baseline.log](file:///c:/Users/vedra/OneDrive/Documents/My%20Projects/Innodata%20hackthon/evidence/baseline.log) (56,374 bytes) line-for-line:
+The evidence recorded in [evidence/baseline_click.json](evidence/baseline_click.json) matches [evidence/baseline.log](evidence/baseline.log) (56,374 bytes) line-for-line:
 
 - **Command:** `python -m pytest -v --tb=short`
-- **Python Executable:** `C:\Users\vedra\AppData\Roaming\uv\python\cpython-3.12.14-windows-x86_64-none\python.exe`
+- **Python Executable:** `CPython 3.12.14 (isolated virtual environment)`
 - **Runner:** `pytest 8.3.4` (pluggy 1.7.0, iniconfig 2.3.1)
 - **Exit Code:** `0`
 - **Total Tests Collected:** `650`
@@ -100,7 +100,7 @@ We downloaded and decompiled the actual **Harbor 0.25.0** distribution package (
 
 ## 5. Actual Harbor Smoke-Test Results
 
-We created a minimal, complete Harbor task in [tasks/harbor_smoke_test](file:///c:/Users/vedra/OneDrive/Documents/My%20Projects/Innodata%20hackthon/tasks/harbor_smoke_test) containing:
+We created a minimal, complete Harbor task in [tasks/harbor_smoke_test](tasks/harbor_smoke_test) containing:
 - `task.toml` (`schema_version = "1.4"`, `name = "innodata/smoke-test"`, `verifier.environment_mode = "separate"`)
 - `instruction.md`
 - `environment/Dockerfile` (`alpine:3.20`)
@@ -126,7 +126,7 @@ python -c "from harbor.cli.main import app; import sys; sys.argv=['harbor', 'run
 - **Outcome:** **CONFIRMED LOCAL BLOCKER.** Proves empirically that Harbor requires an active Docker daemon to execute tasks.
 
 ### Test 3: GitHub Actions Execution Pipeline
-To satisfy the requirement of proving containerized Harbor execution without violating local security restrictions, we prepared the workflow [.github/workflows/harbor_smoke_test.yml](file:///c:/Users/vedra/OneDrive/Documents/My%20Projects/Innodata%20hackthon/.github/workflows/harbor_smoke_test.yml).
+To satisfy the requirement of proving containerized Harbor execution without violating local security restrictions, we prepared the workflow [.github/workflows/harbor_smoke_test.yml](.github/workflows/harbor_smoke_test.yml).
 - In accordance with the user's strict boundary rule ("*Do not commit or push changes unless explicitly authorized*"), no commits or git pushes have been made to the remote repository.
 - As soon as authorized, running `gh workflow run harbor_smoke_test.yml` on a GitHub Actions runner (which provides a standard Linux kernel and active Docker daemon) will execute the smoke test end-to-end and download raw execution logs.
 

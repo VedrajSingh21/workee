@@ -66,7 +66,7 @@
 - **Deliverables:**
   - `tasks/task_001_click_slice/` containing all required Harbor assets.
   - Raw execution logs for G0, G1, and G2.
-- **Exit Criteria:** Clean NOP failure (feature tests fail with assertion error, regression passes); clean Oracle pass (100% pass).
+- **Exit Criteria:** Clean NOP failure (feature tests fail due to missing feature logic/API-surface absence, regression passes); clean Oracle pass (100% pass).
 
 ### Phase 2: Reusable Factory Core & First Adapter
 - **Goal:** Build the automated orchestration engine and Click adapter.

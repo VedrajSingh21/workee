@@ -8,25 +8,6 @@
     "base_commit": "934813e4d421071a1b3db3973c02fe2721359a6e",
     "base_version": "8.1.8"
   },
-  "harbor": {
-    "version": "0.25.0",
-    "lint_status": "PASS",
-    "oracle_contract": "solution/solve.sh executes git apply /solution/implementation.patch; tests/test.sh writes 1 to /logs/verifier/reward.txt",
-    "host_docker_status": "UNAVAILABLE_ON_HOST_WINDOWS",
-    "ci_docker_workflow": ".github/workflows/harbor_smoke_test.yml",
-    "ci_job_name": "click-mutually-exclusive-oracle",
-    "ci_oracle_status": "PASS",
-    "ci_run_id": "46153522871",
-    "ci_run_url": "https://github.com/VedrajSingh21/coding-task-factory/actions/runs/46153522871",
-    "ci_trial_name": "click_mutually_exclusive_options__xEM5uyy",
-    "ci_reward": 1.0,
-    "ci_test_summary": "40 passed in 0.15s"
-  },
-  "runtime_environment": {
-    "python_executable": "C:\\Users\\vedra\\.local\\bin\\python3.12.exe",
-    "python_version": "3.12.14",
-    "pytest_version": "8.3.4"
-  },
   "provenance": {
     "patch_file": "tasks/click_mutually_exclusive_options/solution/implementation.patch",
     "patch_sha256": "424669c1b53ad028db0852069bbeff24f62a20be228949052e99c40c8e778e97",
@@ -34,45 +15,100 @@
     "feature_test_file": "tasks/click_mutually_exclusive_options/tests/test_mutually_exclusive.py",
     "feature_test_count": 40
   },
+  "local_validation": {
+    "environment": {
+      "python_runtime": "CPython 3.12.14",
+      "pytest_version": "8.3.4"
+    },
+    "feature_tests": {
+      "status": "PASS",
+      "command": "python -m pytest tasks/click_mutually_exclusive_options/tests/test_mutually_exclusive.py -q",
+      "summary": "40 passed in 0.10s",
+      "note": "Executed locally against patched Click 8.1.8 workspace src"
+    },
+    "regression_tests": {
+      "status": "PASS",
+      "command": "python -m pytest tests -k 'not test_mutually_exclusive' -q",
+      "summary": "637 passed, 12 skipped, 1 xfailed in 0.80s",
+      "note": "Executed locally in workspace/click (patched)"
+    }
+  },
+  "remote_ci_harbor_validation": {
+    "harbor_version": "0.25.0",
+    "workflow_file": ".github/workflows/harbor_smoke_test.yml",
+    "runner_environment": "ubuntu-latest with Docker Engine",
+    "lint_status": "PASS",
+    "lint_findings_count": 0,
+    "workflow_run_id": "46153522871",
+    "workflow_run_url": "https://github.com/VedrajSingh21/coding-task-factory/actions/runs/46153522871",
+    "tested_commit_sha": "650a1559d4790a65444e9e53e8aa921221edbaa8",
+    "documentation_descendant_commit_sha": "d8a342b446c60eaf238abf583c97716b974ad288",
+    "artifact_name": "harbor-smoke-test-results",
+    "candidate_task": {
+      "task_name": "click/mutually-exclusive-options",
+      "ci_job_name": "click-mutually-exclusive-oracle",
+      "trial_id": "click_mutually_exclusive_options__xEM5uyy",
+      "status": "PASS",
+      "raw_reward_txt": 1.0,
+      "result_json_reward": 1.0,
+      "test_summary": "40 passed in 0.15s (0 failures, 0 errors)"
+    },
+    "smoke_task": {
+      "task_name": "innodata/smoke-test",
+      "ci_job_name": "smoke-oracle",
+      "trial_id": "harbor_smoke_test__U2EN3eE",
+      "status": "PASS",
+      "raw_reward_txt": 1.0,
+      "result_json_reward": 1.0
+    }
+  },
   "verification_gates": {
     "G0_baseline": {
       "status": "PASS",
       "command": "python -m pytest tests -k 'not test_mutually_exclusive' -q",
-      "cwd": "workspace/click",
+      "target": "Unmodified Click 8.1.8 at base commit 934813e4d421071a1b3db3973c02fe2721359a6e",
       "exit_code": 0,
       "summary": "637 passed, 12 skipped, 1 xfailed in 0.80s"
     },
     "G1_nop": {
       "status": "PASS",
       "classification": "API_SURFACE_ABSENCE",
+      "observed_exception": "TypeError: Parameter.__init__() got an unexpected keyword argument 'mutually_exclusive'",
       "command": "python -m pytest tests/test_mutually_exclusive.py -q",
-      "cwd": "unpatched Click 8.1.8 baseline",
+      "target": "Unpatched Click 8.1.8 baseline (commit 934813e)",
       "exit_code": 1,
-      "summary": "40 failed with TypeError: Parameter.__init__() got an unexpected keyword argument 'mutually_exclusive'"
+      "summary": "40 failed with TypeError: Parameter.__init__() got an unexpected keyword argument 'mutually_exclusive'",
+      "notes": "Expected missing-public-API failure for the proposed feature. Verified: not a syntax error, not a module import failure, not a missing test fixture, and not an infrastructure crash. Also not a conventional behavioral assertion failure. Compatibility with organizer's exact NOP/reward interpretation remains a separate acceptance consideration unless already demonstrated by authoritative rules."
     },
     "G2_oracle": {
       "status": "PASS",
-      "feature_tests": {
-        "command": "python -m pytest tests/test_mutually_exclusive.py -q",
-        "cwd": "workspace/click (patched)",
-        "exit_code": 0,
-        "summary": "40 passed in 0.05s"
+      "local_feature_tests": {
+        "summary": "40 passed in 0.10s",
+        "verified_by": "Local Python 3.12 runner"
       },
-      "regression_tests": {
-        "command": "python -m pytest tests -k 'not test_mutually_exclusive' -q",
-        "cwd": "workspace/click (patched)",
-        "exit_code": 0,
-        "summary": "637 passed, 12 skipped, 1 xfailed in 0.80s"
+      "remote_containerized_oracle": {
+        "trial_id": "click_mutually_exclusive_options__xEM5uyy",
+        "summary": "40 passed in 0.15s",
+        "raw_reward": 1.0,
+        "result_json_reward": 1.0,
+        "verified_by": "GitHub Actions run 46153522871 under Docker on ubuntu-latest"
       }
+    },
+    "G3_regression": {
+      "status": "PASS",
+      "command": "python -m pytest tests -k 'not test_mutually_exclusive' -q",
+      "target": "Patched Click 8.1.8 workspace",
+      "exit_code": 0,
+      "summary": "637 passed, 12 skipped, 1 xfailed in 0.80s (0 regressions)"
     },
     "G5_novelty": {
       "status": "PASS",
-      "rationale": "Click 8.1.8 lacks mutually_exclusive parameter on Option; verified absent at 934813e"
+      "rationale": "Click 8.1.8 lacks mutually_exclusive parameter on Option; verified absent at commit 934813e4d421071a1b3db3973c02fe2721359a6e"
     },
     "G6_distinctness": {
       "status": "NOT_RUN",
-      "rationale": "Single candidate; cross-task distinctness requires multiple candidate tasks"
+      "rationale": "Single candidate vertical slice; cross-task distinctness requires multiple candidate tasks"
     }
   },
-  "timestamp": "2026-11-28T13:40:00Z"
+  "timestamp": "2026-11-28T14:15:00Z"
 }

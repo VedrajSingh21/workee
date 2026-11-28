@@ -81,7 +81,7 @@ Our solution is an autonomous pipeline built on a robust plug-and-play adapter a
 3. **Dual Synthesis:** Synthesizes the reference patch (`implementation.patch`) and dedicated test cases designed to exercise the new functionality without modifying existing regression tests.
 4. **Empirical Gate Verification:** A 3-state deterministic execution engine verifies:
    - **G0 (Baseline):** Unmodified repo at `base_commit` passes existing test suites.
-   - **G1 (NOP):** Adding feature tests without the patch yields assertions failing *specifically* because the feature is missing (not due to compile/syntax/import crashes). Regression tests pass.
+   - **G1 (NOP):** Adding feature tests without the patch yields failures *specifically* because the feature is absent (either API-surface absence or behavioral assertion failure, not due to compile/syntax/import/fixture defects or infrastructure crashes). Regression tests pass.
    - **G2 (Oracle):** Applying the patch causes all feature tests and all regression tests to pass.
    - **G5 (Novelty):** Validates that proposed behavior does not already exist in the baseline repository.
    - **G6 (Distinctness):** Computes architectural, lexical, and structural similarity across candidates to guarantee diverse problem vectors.

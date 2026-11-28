@@ -161,7 +161,7 @@ Build CLI first. Add a small dashboard only after the core works. Dashboard show
 ### Mandatory
 **G0 — Baseline:** original repository builds and relevant tests pass; record environment and logs.
 
-**G1 — NOP:** feature tests fail without the patch for the intended behavioural reason; regression tests pass. Separate behavioural failures from setup/compile/infrastructure failures.
+**G1 — NOP:** feature tests fail without the patch due to the absence of the feature (either API-surface absence or behavioural assertion failure); regression tests pass. Separate genuine feature absence from test-code defects (syntax/import/fixture) and infrastructure failures.
 
 **G2 — Oracle:** apply reference patch; feature and regression tests pass.
 

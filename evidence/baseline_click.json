@@ -18,7 +18,7 @@
       "test_filename_formatting: ntpath.basename raises UnicodeDecodeError on byte paths in Python 3.14"
     ],
     "verified_python_version": "3.12.14",
-    "python_executable": "C:\\Users\\vedra\\AppData\\Roaming\\uv\\python\\cpython-3.12.14-windows-x86_64-none\\python.exe",
+    "python_executable": "python3.12 (CPython 3.12.14)",
     "package_manager": "uv 0.12.8",
     "test_runner": "pytest 8.3.4",
     "pluggy_version": "1.7.0"

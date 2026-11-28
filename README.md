@@ -1,6 +1,6 @@
 # Coding Task Factory
 
-An open-source, verification-first framework for creating and validating real-world coding benchmark tasks from public software repositories.
+A verification-first benchmark task factory framework and prototype for creating and validating real-world coding benchmark tasks from public software repositories.
 
 ---
 
@@ -36,7 +36,7 @@ Target Repository (Pinned SHA)
   │       Unified patch generation and comprehensive test suite
   ▼
 [Stage 5] Empirical Verification Gates
-  │       ├── Gate G1 (Negative / NOP Check): Unpatched code fails tests
+  │       ├── Gate G1 (Negative / NOP Check): Unpatched code fails tests (API-surface absence or behavioral failure)
   │       ├── Gate G2 (Positive / Oracle Check): Patched code passes tests
   │       └── Gate G3 (Regression Check): Full existing test suite passes
   ▼
@@ -51,8 +51,8 @@ Target Repository (Pinned SHA)
 To maintain technical credibility, all capabilities are explicitly classified into three operational tiers:
 
 ### VERIFIED (Implemented, Tested & Empirically Validated)
-- **Harbor 0.25.0 CI Smoke Test:** Automated GitHub Actions workflow (`.github/workflows/harbor_smoke_test.yml`) running a containerized Harbor 0.25.0 smoke-test task (`tasks/harbor_smoke_test/`) under Docker with an oracle agent.
-- **Click Candidate 1 Task Packaging & CI Verification:** Fully packaged Harbor 0.25.x task (`tasks/click_mutually_exclusive_options/`) for Click 8.1.8 declarative `mutually_exclusive` option feature. Includes unified reference patch (`solution/implementation.patch`), 40-test regression and feature suite (`tests/test_mutually_exclusive.py`), zero Harbor lint findings, empirical NOP failure classification (`API_SURFACE_ABSENCE`), local Oracle pass (40 passed, 0 failed), and integrated Docker-based GitHub Actions CI verification.
+- **Harbor 0.25.0 CI Smoke Test:** Automated GitHub Actions workflow (`.github/workflows/harbor_smoke_test.yml`) running a containerized Harbor 0.25.0 smoke-test task (`tasks/harbor_smoke_test/`) under Docker with an oracle agent (`harbor_smoke_test__U2EN3eE`), passing with reward `1.0`.
+- **Click Candidate 1 Task Packaging & Remote CI Verification:** Fully packaged Harbor 0.25.x task (`tasks/click_mutually_exclusive_options/`) for Click 8.1.8 declarative `mutually_exclusive` option feature. Includes unified reference patch (`solution/implementation.patch`), 40-test regression and feature suite (`tests/test_mutually_exclusive.py`), zero Harbor lint findings, empirical G1 NOP classification (`API_SURFACE_ABSENCE`: 40 tests fail against unpatched Click baseline with `TypeError: Parameter.__init__() got an unexpected keyword argument 'mutually_exclusive'`), local Python 3.12 test validation (40 feature tests passed and 637 baseline regression tests passed against patched workspace), and containerized remote Harbor 0.25.0 Oracle validation in GitHub Actions (workflow run `46153522871` on `ubuntu-latest` using Docker; tested commit `650a1559d4790a65444e9e53e8aa921221edbaa8`, ancestor of `d8a342b`; trial `click_mutually_exclusive_options__xEM5uyy`; reward `1.0` in both `result.json` and raw verifier `reward.txt`; all 40 tests passed in 0.15s; smoke task Oracle also passed with reward `1.0`).
 - **Workflow Verifier Test Harness:** Dedicated CI test harness (`tests/ci/test_workflow_verifier.py`) providing 31 positive and negative test cases verifying ISO-8601 UTC timestamp ordering, single-directory discovery, and strict reward extraction.
 - **Click 8.1.8 Baseline Reproducibility:** Exact test collection of 650 items (637 passed, 12 skipped, 1 xfailed, 0 failed) verified against pinned commit `934813e4d421071a1b3db3973c02fe2721359a6e` under Python 3.12 (documented in `evidence/baseline.log` and `evidence/baseline_click.json`).
 - **Target Repository Pinning:** Strict repository configuration schema (`config/repository.yaml`) enforcing 40-character commit SHAs, test framework specifications, and environment dependencies.
