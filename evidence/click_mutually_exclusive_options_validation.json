@@ -15,7 +15,12 @@
     "host_docker_status": "UNAVAILABLE_ON_HOST_WINDOWS",
     "ci_docker_workflow": ".github/workflows/harbor_smoke_test.yml",
     "ci_job_name": "click-mutually-exclusive-oracle",
-    "ci_oracle_status": "NOT_RUN"
+    "ci_oracle_status": "PASS",
+    "ci_run_id": "46153522871",
+    "ci_run_url": "https://github.com/VedrajSingh21/coding-task-factory/actions/runs/46153522871",
+    "ci_trial_name": "click_mutually_exclusive_options__xEM5uyy",
+    "ci_reward": 1.0,
+    "ci_test_summary": "40 passed in 0.15s"
   },
   "runtime_environment": {
     "python_executable": "C:\\Users\\vedra\\.local\\bin\\python3.12.exe",
