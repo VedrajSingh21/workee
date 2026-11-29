@@ -33,7 +33,7 @@ def test_engine_validate_all_structure():
     engine = QualityValidationEngine(workspace_root=Path("."))
     report = engine.validate_all(
         task_filter="click_deprecation_metadata",
-        options={"fast_baseline": True, "skip_baseline_regression": False},
+        options={"fast_baseline": False, "skip_baseline_regression": False},
     )
 
     assert report.summary["total_tasks_evaluated"] == 1
@@ -46,6 +46,27 @@ def test_engine_validate_all_structure():
     assert set(res.passed_mandatory_gates) == {"G0", "G1", "G2", "G5", "G6"}
     assert res.gate_results["G3"].state == GateState.NOT_RUN
     assert res.gate_results["G4"].state == GateState.NOT_RUN
+
+
+def test_engine_fast_baseline_prevents_overall_pass():
+    engine = QualityValidationEngine(workspace_root=Path("."))
+    # Diagnostic fast-baseline marks G0 as SKIPPED, preventing overall PASS
+    report = engine.validate_all(
+        task_filter="click_deprecation_metadata",
+        options={"fast_baseline": True, "skip_baseline_regression": False},
+    )
+
+    assert report.summary["total_tasks_evaluated"] == 1
+    assert report.summary["passed_tasks_count"] == 0
+    assert report.summary["failed_tasks_count"] == 1
+    assert report.summary["overall_status"] == "VALIDATION_FAILED"
+
+    res = report.task_results[0]
+    assert res.overall_state == GateState.FAIL
+    assert res.gate_results["G0"].state == GateState.SKIPPED
+    assert res.gate_results["G0"].failure_classification.value == "DIAGNOSTIC_ONLY"
+    assert "G0" in res.failed_mandatory_gates
+    assert "G0" in res.skipped_gates
 
 
 def test_engine_skipped_mandatory_gate_prevents_overall_pass():

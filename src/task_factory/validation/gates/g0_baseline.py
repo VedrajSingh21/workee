@@ -134,6 +134,7 @@ class BaselineIntegrityGate(BaseQualityGate):
         is_fast_baseline = context.options.get("fast_baseline", False)
         test_target = "tests/test_basic.py" if is_fast_baseline else "tests"
         metrics["baseline_mode"] = "DIAGNOSTIC_FAST_SUBSET" if is_fast_baseline else "FULL_BASELINE_REGRESSION"
+        metrics["test_target"] = test_target
 
         cmd = [
             context.python_bin,
@@ -154,6 +155,12 @@ class BaselineIntegrityGate(BaseQualityGate):
         )
         if proc.returncode != 0:
             end_time_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            metrics["baseline_test_status"] = "FAILED"
+            fail_msg = (
+                "Diagnostic baseline subset failed on clean checkout."
+                if is_fast_baseline
+                else "Baseline regression suite failed on clean checkout."
+            )
             return GateResult(
                 gate_id=self.gate_id,
                 gate_name=self.gate_name,
@@ -165,10 +172,37 @@ class BaselineIntegrityGate(BaseQualityGate):
                 duration_seconds=time.monotonic() - start_ts,
                 exit_code=proc.returncode,
                 failure_classification=FailureClassification.REGRESSION_FAILURE,
-                failure_message="Baseline regression suite failed on clean checkout.",
+                failure_message=fail_msg,
                 stdout_summary=proc.stdout[-500:] if proc.stdout else "",
                 stderr_summary=proc.stderr[-500:] if proc.stderr else "",
                 metrics=metrics,
+            )
+
+        if is_fast_baseline:
+            # Diagnostic fast subset succeeded, but CANNOT satisfy mandatory full baseline regression
+            end_time_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            metrics["baseline_test_status"] = "DIAGNOSTIC_SUBSET_PASSED"
+            return GateResult(
+                gate_id=self.gate_id,
+                gate_name=self.gate_name,
+                state=GateState.SKIPPED,
+                is_mandatory=self.is_mandatory,
+                execution_command=f"PYTHONPATH=src {' '.join(cmd)}",
+                start_time_utc=start_time_utc,
+                end_time_utc=end_time_utc,
+                duration_seconds=time.monotonic() - start_ts,
+                exit_code=0,
+                failure_classification=FailureClassification.DIAGNOSTIC_ONLY,
+                failure_message=(
+                    "Diagnostic baseline subset (tests/test_basic.py) succeeded, but diagnostic mode "
+                    "does not satisfy mandatory full baseline regression validation. "
+                    "Overall task cannot receive PASS."
+                ),
+                metrics=metrics,
+                stdout_summary=(
+                    "Diagnostic fast baseline passed, marked SKIPPED (non-passing) to prevent "
+                    "false-positive validation PASS."
+                ),
             )
 
         metrics["baseline_test_status"] = "PASSED"
@@ -185,5 +219,5 @@ class BaselineIntegrityGate(BaseQualityGate):
             exit_code=0,
             failure_classification=FailureClassification.NONE,
             metrics=metrics,
-            stdout_summary=f"Baseline integrity verified ({metrics['baseline_mode']}): commit immutable, working tree clean, tests healthy.",
+            stdout_summary=f"Baseline integrity verified ({metrics['baseline_mode']}): commit immutable, working tree clean, full regression healthy.",
         )

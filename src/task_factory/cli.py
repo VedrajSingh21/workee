@@ -303,7 +303,7 @@ def build_parser() -> argparse.ArgumentParser:
     validate_parser.add_argument(
         "--fast-baseline",
         action="store_true",
-        help="Run targeted baseline test subset for faster regression verification",
+        help="Run targeted diagnostic baseline test subset (tests/test_basic.py). DIAGNOSTIC ONLY: marks G0 as SKIPPED and cannot produce an overall task PASS.",
     )
     validate_parser.add_argument(
         "--skip-baseline-regression",

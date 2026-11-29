@@ -157,6 +157,107 @@ def test_g3_mutation_testing_not_run_by_default(tmp_path: Path):
     assert res.is_mandatory is False
 
 
+def test_g0_baseline_full_regression_passes(tmp_path: Path):
+    manifest = _make_dummy_manifest()
+    intake_dir = Path("workspace/intake/click")
+    if not intake_dir.is_dir():
+        intake_dir = tmp_path / "intake"
+        intake_dir.mkdir(parents=True)
+    ctx = TaskValidationContext(
+        task_dir=tmp_path / "task",
+        task_manifest=manifest,
+        intake_dir=intake_dir,
+        workspace_root=tmp_path,
+        python_bin="python",
+        options={"fast_baseline": False, "skip_baseline_regression": False},
+    )
+    gate = BaselineIntegrityGate()
+    gate.verify_pinned_baseline = lambda d, c: (True, c)
+    # If run in real intake, it verifies full regression; if mocked, tests G0 flow
+    # Here we mock subprocess.run to simulate green full suite
+    import subprocess
+    orig_run = subprocess.run
+    def mock_run(cmd, *args, **kwargs):
+        if "pytest" in cmd:
+            return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="100 passed", stderr="")
+        return orig_run(cmd, *args, **kwargs)
+    
+    import unittest.mock as mock
+    with mock.patch("subprocess.run", side_effect=mock_run):
+        res = gate.run_gate(ctx)
+        assert res.state == GateState.PASS
+        assert res.metrics["baseline_mode"] == "FULL_BASELINE_REGRESSION"
+        assert res.metrics["test_target"] == "tests"
+
+
+def test_g0_baseline_fast_subset_cannot_pass(tmp_path: Path):
+    manifest = _make_dummy_manifest()
+    intake_dir = Path("workspace/intake/click")
+    if not intake_dir.is_dir():
+        intake_dir = tmp_path / "intake"
+        intake_dir.mkdir(parents=True)
+    ctx = TaskValidationContext(
+        task_dir=tmp_path / "task",
+        task_manifest=manifest,
+        intake_dir=intake_dir,
+        workspace_root=tmp_path,
+        python_bin="python",
+        options={"fast_baseline": True, "skip_baseline_regression": False},
+    )
+    gate = BaselineIntegrityGate()
+    gate.verify_pinned_baseline = lambda d, c: (True, c)
+    
+    import subprocess
+    import unittest.mock as mock
+    orig_run = subprocess.run
+    def mock_run(cmd, *args, **kwargs):
+        if "pytest" in cmd:
+            return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="10 passed", stderr="")
+        return orig_run(cmd, *args, **kwargs)
+
+    with mock.patch("subprocess.run", side_effect=mock_run):
+        res = gate.run_gate(ctx)
+        # MUST NOT PASS: Must be SKIPPED with DIAGNOSTIC_ONLY
+        assert res.state == GateState.SKIPPED
+        assert res.state != GateState.PASS
+        assert res.failure_classification == FailureClassification.DIAGNOSTIC_ONLY
+        assert res.metrics["baseline_mode"] == "DIAGNOSTIC_FAST_SUBSET"
+        assert res.metrics["test_target"] == "tests/test_basic.py"
+        assert "does not satisfy mandatory full baseline regression" in res.failure_message
+
+
+def test_g0_baseline_fast_subset_failure_reports_fail(tmp_path: Path):
+    manifest = _make_dummy_manifest()
+    intake_dir = Path("workspace/intake/click")
+    if not intake_dir.is_dir():
+        intake_dir = tmp_path / "intake"
+        intake_dir.mkdir(parents=True)
+    ctx = TaskValidationContext(
+        task_dir=tmp_path / "task",
+        task_manifest=manifest,
+        intake_dir=intake_dir,
+        workspace_root=tmp_path,
+        python_bin="python",
+        options={"fast_baseline": True, "skip_baseline_regression": False},
+    )
+    gate = BaselineIntegrityGate()
+    gate.verify_pinned_baseline = lambda d, c: (True, c)
+
+    import subprocess
+    import unittest.mock as mock
+    orig_run = subprocess.run
+    def mock_run(cmd, *args, **kwargs):
+        if "pytest" in cmd:
+            return subprocess.CompletedProcess(args=cmd, returncode=1, stdout="1 failed", stderr="error")
+        return orig_run(cmd, *args, **kwargs)
+
+    with mock.patch("subprocess.run", side_effect=mock_run):
+        res = gate.run_gate(ctx)
+        assert res.state == GateState.FAIL
+        assert res.failure_classification == FailureClassification.REGRESSION_FAILURE
+        assert "Diagnostic baseline subset failed" in res.failure_message
+
+
 def test_g0_baseline_skipped_regression_fails_gate(tmp_path: Path):
     manifest = _make_dummy_manifest()
     intake_dir = Path("workspace/intake/click")
