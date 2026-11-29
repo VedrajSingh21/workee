@@ -1,0 +1,29 @@
+diff --git a/src/click/core.py b/src/click/core.py
+--- a/src/click/core.py
++++ b/src/click/core.py
+@@ -1752,7 +1752,24 @@
+         if cmd is None and not ctx.resilient_parsing:
+             if split_opt(cmd_name)[0]:
+                 self.parse_args(ctx, ctx.args)
+-            ctx.fail(_("No such command {name!r}.").format(name=original_cmd_name))
++            import difflib
++            registered = []
++            for sub_name in sorted(self.list_commands(ctx)):
++                sub_cmd = self.get_command(ctx, sub_name)
++                if sub_cmd is not None and not sub_cmd.hidden:
++                    registered.append(sub_name)
++            matches = difflib.get_close_matches(original_cmd_name, registered, n=3, cutoff=0.6)
++            if matches:
++                if len(matches) == 1:
++                    suggestion = _("Did you mean: {match}?").format(match=matches[0])
++                else:
++                    candidates = "\n    ".join(matches)
++                    suggestion = _("Did you mean one of these?\n    {candidates}").format(candidates=candidates)
++                ctx.fail(_("No such command {name!r}. {suggestion}").format(
++                    name=original_cmd_name, suggestion=suggestion
++                ))
++            else:
++                ctx.fail(_("No such command {name!r}.").format(name=original_cmd_name))
+         return cmd_name if cmd else None, cmd, args[1:]
+ 
+     def get_command(self, ctx: Context, cmd_name: str) -> t.Optional[Command]:

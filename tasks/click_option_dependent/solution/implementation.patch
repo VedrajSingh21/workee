@@ -1,0 +1,138 @@
+diff --git a/src/click/core.py b/src/click/core.py
+--- a/src/click/core.py
++++ b/src/click/core.py
+@@ -19,6 +19,7 @@
+ from .exceptions import ClickException
+ from .exceptions import Exit
+ from .exceptions import MissingParameter
++from .exceptions import BadOptionUsage
+ from .exceptions import UsageError
+ from .formatting import HelpFormatter
+ from .formatting import join_options
+@@ -1396,6 +1397,86 @@
+             with formatter.section(_("Options")):
+                 formatter.write_dl(opts)
+ 
++    def _validate_dependent_options(self, ctx: Context) -> None:
++        """Validate that declared option prerequisites are satisfied."""
++        if ctx.resilient_parsing:
++            return
++
++        params = self.get_params(ctx)
++        flag_map: t.Dict[str, Option] = {}
++        name_map: t.Dict[str, Parameter] = {}
++
++        for p in params:
++            if p.name:
++                name_map[p.name] = p
++            if isinstance(p, Option):
++                for flag in p.opts:
++                    flag_map[flag] = p
++                for flag in p.secondary_opts:
++                    flag_map[flag] = p
++
++        # Check prerequisite existence unconditionally
++        for p in params:
++            if not isinstance(p, Option) or not p.requires:
++                continue
++
++            opt_label = p.opts[-1] if p.opts else p.name
++            for target in p.requires:
++                partner: t.Optional[Option] = None
++                if target.startswith("-"):
++                    if target in flag_map:
++                        partner = flag_map[target]
++                    elif target in name_map and isinstance(name_map[target], Option):
++                        partner = t.cast(Option, name_map[target])
++                else:
++                    if target in name_map and isinstance(name_map[target], Option):
++                        partner = t.cast(Option, name_map[target])
++                    elif target in flag_map:
++                        partner = flag_map[target]
++
++                if partner is None:
++                    raise ValueError(
++                        f"Option '{opt_label}' declared prerequisite '{target}' which does not exist on command '{self.name}'."
++                    )
++
++        present_sources = {
++            ParameterSource.COMMANDLINE,
++            ParameterSource.ENVIRONMENT,
++            ParameterSource.PROMPT,
++        }
++
++        # Check partner presence when triggering option is provided
++        for p in params:
++            if not isinstance(p, Option) or not p.requires:
++                continue
++
++            source = ctx.get_parameter_source(p.name)  # type: ignore
++            if source not in present_sources:
++                continue
++
++            opt_label = p.opts[-1] if p.opts else p.name
++            for target in p.requires:
++                partner: t.Optional[Option] = None
++                if target.startswith("-"):
++                    if target in flag_map:
++                        partner = flag_map[target]
++                    elif target in name_map and isinstance(name_map[target], Option):
++                        partner = t.cast(Option, name_map[target])
++                else:
++                    if target in name_map and isinstance(name_map[target], Option):
++                        partner = t.cast(Option, name_map[target])
++                    elif target in flag_map:
++                        partner = flag_map[target]
++
++                partner_source = ctx.get_parameter_source(partner.name)  # type: ignore
++                if partner_source not in present_sources:
++                    partner_label = partner.opts[-1] if partner.opts else partner.name
++                    raise BadOptionUsage(
++                        opt_label,
++                        f"Option '{opt_label}' requires partner option '{partner_label}'.",
++                        ctx=ctx,
++                    )
++
+     def format_epilog(self, ctx: Context, formatter: HelpFormatter) -> None:
+         """Writes the epilog into the formatter if it exists."""
+         if self.epilog:
+@@ -1415,6 +1496,8 @@
+ 
+         for param in iter_params_for_processing(param_order, self.get_params(ctx)):
+             value, args = param.handle_parse_result(ctx, opts, args)
++
++        self._validate_dependent_options(ctx)
+ 
+         if args and not ctx.allow_extra_args and not ctx.resilient_parsing:
+             ctx.fail(
+@@ -2530,6 +2613,7 @@
+         hidden: bool = False,
+         show_choices: bool = True,
+         show_envvar: bool = False,
++        requires: t.Optional[t.Sequence[str]] = None,
+         **attrs: t.Any,
+     ) -> None:
+         if help:
+@@ -2607,6 +2691,22 @@
+         self.show_default = show_default
+         self.show_choices = show_choices
+         self.show_envvar = show_envvar
++
++        if requires is not None:
++            if isinstance(requires, str) or not isinstance(requires, t.Sequence):
++                raise TypeError("requires must be a sequence of strings, not a bare string.")
++            for target in requires:
++                if not isinstance(target, str):
++                    raise TypeError("requires elements must be strings.")
++                if target == self.name or target in self.opts or target in self.secondary_opts:
++                    opt_label = self.opts[-1] if self.opts else self.name
++                    raise ValueError(
++                        f"Option '{opt_label}' cannot declare a dependency on itself ('{target}')."
++                    )
++
++            self.requires: t.Optional[t.Tuple[str, ...]] = tuple(requires)
++        else:
++            self.requires = None
+ 
+         if __debug__:
+             if self.nargs == -1:

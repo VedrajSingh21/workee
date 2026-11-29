@@ -1,0 +1,74 @@
+diff --git a/src/click/core.py b/src/click/core.py
+--- a/src/click/core.py
++++ b/src/click/core.py
+@@ -2109,6 +2109,7 @@
+                 t.Union[t.List["CompletionItem"], t.List[str]],
+             ]
+         ] = None,
++        deprecated: t.Union[bool, str] = False,
+     ) -> None:
+         self.name: t.Optional[str]
+         self.opts: t.List[str]
+@@ -2136,6 +2137,7 @@
+         self.metavar = metavar
+         self.envvar = envvar
+         self._custom_shell_complete = shell_complete
++        self.deprecated: t.Union[bool, str] = deprecated
+ 
+         if __debug__:
+             if self.type.is_composite and nargs != self.type.arity:
+@@ -2398,6 +2400,19 @@
+         with augment_usage_errors(ctx, param=self):
+             value, source = self.consume_value(ctx, opts)
+             ctx.set_parameter_source(self.name, source)  # type: ignore
++
++            if self.deprecated and source in (
++                ParameterSource.COMMANDLINE,
++                ParameterSource.ENVIRONMENT,
++                ParameterSource.PROMPT,
++            ):
++                import warnings
++                if isinstance(self.deprecated, str):
++                    message = self.deprecated
++                else:
++                    opt_label = self.opts[-1] if getattr(self, "opts", None) else self.name
++                    message = f"The {self.param_type_name} '{opt_label}' is deprecated."
++                warnings.warn(message, DeprecationWarning, stacklevel=2)
+ 
+             try:
+                 value = self.process_value(ctx, value)
+@@ -2530,13 +2545,20 @@
+         hidden: bool = False,
+         show_choices: bool = True,
+         show_envvar: bool = False,
++        deprecated: t.Union[bool, str] = False,
+         **attrs: t.Any,
+     ) -> None:
+         if help:
+             help = inspect.cleandoc(help)
+ 
+         default_is_missing = "default" not in attrs
+-        super().__init__(param_decls, type=type, multiple=multiple, **attrs)
++        super().__init__(
++            param_decls,
++            type=type,
++            multiple=multiple,
++            deprecated=deprecated,
++            **attrs,
++        )
+ 
+         if prompt is True:
+             if self.name is None:
+@@ -2840,6 +2862,12 @@
+         if self.required:
+             extra.append(_("required"))
+ 
++        if self.deprecated:
++            if isinstance(self.deprecated, str):
++                extra.append(_("deprecated: {message}").format(message=self.deprecated))
++            else:
++                extra.append(_("deprecated"))
++
+         if extra:
+             extra_str = "; ".join(extra)
+             help = f"{help}  [{extra_str}]" if help else f"[{extra_str}]"

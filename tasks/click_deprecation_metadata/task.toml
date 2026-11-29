@@ -1,0 +1,26 @@
+schema_version = "1.4"
+version = "1.0"
+artifacts = [
+  "/repo/src/click/core.py"
+]
+
+[task]
+name = "click/deprecation-metadata"
+description = "Implement first-class parameter deprecation lifecycle in Click"
+
+[metadata]
+author_name = "Innodata Track 1 Team"
+author_email = "participant@innodata.com"
+category = "feature"
+difficulty = "medium"
+tags = ["click", "cli", "python", "parameters", "deprecation"]
+
+[verifier]
+timeout_sec = 180.0
+environment_mode = "separate"
+
+[agent]
+timeout_sec = 300.0
+
+[environment]
+build_timeout_sec = 300.0
