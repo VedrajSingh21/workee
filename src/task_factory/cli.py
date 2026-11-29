@@ -430,6 +430,30 @@ def build_parser() -> argparse.ArgumentParser:
         help="Output validation status as JSON",
     )
 
+    # agent subcommand (conversational terminal agent)
+    agent_parser = subparsers.add_parser(
+        "agent",
+        parents=[config_parent],
+        help="Launch conversational terminal AI agent.",
+        description="Launch conversational terminal AI agent.",
+    )
+    agent_parser.add_argument(
+        "--prompt",
+        default=None,
+        help="Single-turn prompt to execute without starting interactive session",
+    )
+    agent_parser.add_argument(
+        "--provider",
+        default="mock",
+        choices=["mock", "gemini"],
+        help="Model provider to use (defaults to 'mock')",
+    )
+    agent_parser.add_argument(
+        "--api-key",
+        default=None,
+        help="API key for model provider (optional; defaults to env var)",
+    )
+
     return parser
 
 
@@ -1173,6 +1197,15 @@ def main(argv: list[str] | None = None) -> int:
                     print("  * All configured paths and approved repositories are valid.")
                 print("============================================================")
             return 0 if is_valid else 1
+
+    elif args.command == "agent":
+        from task_factory.agent import run_agent_repl
+        return run_agent_repl(
+            provider_name=args.provider,
+            api_key=args.api_key,
+            config=cfg,
+            single_prompt=args.prompt,
+        )
 
     return 0
 

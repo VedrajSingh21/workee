@@ -134,6 +134,11 @@ coding-task-factory/
 │       │   ├── patch_builder.py        # Patch normalization, diff parsing, and SHA-256
 │       │   ├── serialization.py        # Atomic bundle writer (implementation.patch, solution.json, validation.json)
 │       │   └── validator.py            # Isolated worktree application & unauthorized file checker
+│       ├── agent/                      # Phase 6D Conversational Terminal Agent
+│       │   ├── __init__.py             # Agent exports
+│       │   ├── actions.py              # Deterministic Action Registry & safety boundaries
+│       │   ├── agent.py                # AgentSession and interactive REPL loop
+│       │   └── providers.py            # Model provider interface (Mock & Gemini adapters)
 │       ├── cli.py                      # task-factory command-line interface
 │       ├── errors.py                   # Domain exceptions
 │       ├── git.py                      # Isolated Git subprocess operations

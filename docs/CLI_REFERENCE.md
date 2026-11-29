@@ -186,6 +186,27 @@ task-factory validate --tasks-dir custom_tasks --config-path custom.toml
 
 ---
 
+### `task-factory agent`
+Launches the optional conversational terminal AI agent atop the factory core.
+```bash
+# Launch interactive conversational terminal session (defaults to mock provider)
+task-factory agent
+
+# Execute a single-turn natural language prompt without entering REPL
+task-factory agent --prompt "Inspect the Click repository"
+
+# Connect with live Gemini model provider (requires GEMINI_API_KEY environment variable)
+task-factory agent --provider gemini
+```
+
+#### Key Capabilities:
+- **Zero Arbitrary Execution:** Operates strictly via an action registry; the model never executes arbitrary shell commands.
+- **Confirmation Boundary:** Read-only inspections run immediately; file-modifying mutations (spec/solution/test generation) require explicit user confirmation.
+- **Provider Decoupling:** Supports `mock` (deterministic, zero cloud dependence) and `gemini` (live Google GenAI SDK).
+- **Session Continuity:** Maintains multi-turn conversation context across interactions.
+
+---
+
 ## 4. Exit Code Semantics
 
 The CLI adheres to strict POSIX exit code conventions:
