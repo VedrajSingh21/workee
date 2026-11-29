@@ -252,3 +252,80 @@ def test_cli_discover_invalid_commit_error(capsys):
     assert exit_code == 1
     captured = capsys.readouterr()
     assert "ERROR: Commit SHA must be exactly 40 hexadecimal characters" in captured.err
+
+
+def test_cli_generate_specs_missing_arguments():
+    """Missing required arguments for generate-specs exits with code 2."""
+    with pytest.raises(SystemExit) as exc_info:
+        main(["generate-specs"])
+    assert exc_info.value.code == 2
+
+
+def test_cli_generate_specs_unsupported_repo_error(capsys):
+    """Generate-specs on unsupported repository exits with code 1."""
+    exit_code = main(["generate-specs", "--repo", "zod", "--commit", "934813e4d421071a1b3db3973c02fe2721359a6e"])
+    assert exit_code == 1
+    captured = capsys.readouterr()
+    assert "Specification generator for repository 'zod' (TypeScript) is not yet implemented" in captured.err
+
+
+def test_cli_generate_specs_invalid_commit_error(capsys):
+    """Generate-specs with invalid commit exits with code 1."""
+    exit_code = main(["generate-specs", "--repo", "click", "--commit", "not_a_valid_sha"])
+    assert exit_code == 1
+    captured = capsys.readouterr()
+    assert "ERROR: Commit SHA must be exactly 40 hexadecimal characters" in captured.err
+
+
+@patch("task_factory.cli.write_task_specification_report_atomic")
+@patch("task_factory.cli.TaskSpecificationEngine.generate_from_report")
+def test_cli_generate_specs_success(mock_generate, mock_write, capsys):
+    """Successful generate-specs prints summary and exits with code 0."""
+    from task_factory.specification.models import TaskSpecificationReport
+    mock_report = TaskSpecificationReport(
+        report_schema_version="1.0",
+        specification_engine_version="0.1.0",
+        repository_id="click",
+        commit_sha="934813e4d421071a1b3db3973c02fe2721359a6e",
+        total_opportunities_evaluated=7,
+        specifications_generated_count=1,
+        specifications=[],
+        distinctness_summary={"DISTINCT": 1},
+        rejected_or_blocked_opportunities=[],
+        review_summary={"total_specifications": 1},
+    )
+    mock_generate.return_value = mock_report
+
+    exit_code = main(["generate-specs", "--repo", "click", "--commit", "934813e4d421071a1b3db3973c02fe2721359a6e"])
+
+    assert exit_code == 0
+    captured = capsys.readouterr()
+    assert "TASK SPECIFICATION GENERATION: SUCCESS" in captured.out
+    assert "Specs Generated:     1" in captured.out
+
+
+@patch("task_factory.cli.write_task_specification_report_atomic")
+@patch("task_factory.cli.TaskSpecificationEngine.generate_from_report")
+def test_cli_generate_specs_json_flag(mock_generate, mock_write, capsys):
+    """--json flag prints serialized JSON report to stdout."""
+    from task_factory.specification.models import TaskSpecificationReport
+    mock_report = TaskSpecificationReport(
+        report_schema_version="1.0",
+        specification_engine_version="0.1.0",
+        repository_id="click",
+        commit_sha="934813e4d421071a1b3db3973c02fe2721359a6e",
+        total_opportunities_evaluated=7,
+        specifications_generated_count=1,
+        specifications=[],
+        distinctness_summary={"DISTINCT": 1},
+        rejected_or_blocked_opportunities=[],
+        review_summary={"total_specifications": 1},
+    )
+    mock_generate.return_value = mock_report
+
+    exit_code = main(["generate-specs", "--repo", "click", "--commit", "934813e4d421071a1b3db3973c02fe2721359a6e", "--json"])
+
+    assert exit_code == 0
+    captured = capsys.readouterr()
+    assert '"report_schema_version": "1.0"' in captured.out
+    assert '"repository_id": "click"' in captured.out

@@ -15,6 +15,11 @@ from task_factory.errors import TaskFactoryError
 from task_factory.intake import RepositoryIntakeService
 from task_factory.models import validate_commit_sha
 from task_factory.registry import get_approved_repository
+from task_factory.specification import (
+    TaskSpecificationEngine,
+    serialize_task_specification_report,
+    write_task_specification_report_atomic,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -113,6 +118,47 @@ def build_parser() -> argparse.ArgumentParser:
         help="Allow overwriting existing discovery report",
     )
     discover_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output result as JSON to stdout",
+    )
+
+    # generate-specs subcommand
+    specs_parser = subparsers.add_parser(
+        "generate-specs",
+        help="Generate structured, evidence-backed coding task specifications from accepted discovery opportunities.",
+    )
+    specs_parser.add_argument(
+        "--repo",
+        required=True,
+        help="Approved repository ID (e.g. click)",
+    )
+    specs_parser.add_argument(
+        "--commit",
+        required=True,
+        help="Exact 40-character hexadecimal Git commit SHA",
+    )
+    specs_parser.add_argument(
+        "--discovery",
+        default=None,
+        help="Path to discovery report JSON (defaults to workspace/discovery/<repo>/<commit>/opportunities.json)",
+    )
+    specs_parser.add_argument(
+        "--workspace",
+        default=None,
+        help="Custom workspace directory for checkouts (optional)",
+    )
+    specs_parser.add_argument(
+        "--output",
+        default=None,
+        help="Custom output file path for task specifications JSON (optional)",
+    )
+    specs_parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Allow overwriting existing task specification report",
+    )
+    specs_parser.add_argument(
         "--json",
         action="store_true",
         help="Output result as JSON to stdout",
@@ -270,6 +316,71 @@ def main(argv: list[str] | None = None) -> int:
                     for opp in report.opportunities:
                         if opp.status.value == "ACCEPTED":
                             print(f"  [{opp.opportunity_id}] {opp.title} (Score: {opp.score.total_score}/100)")
+                print("============================================================")
+            return 0
+        except TaskFactoryError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+        except Exception as exc:
+            print(f"UNEXPECTED ERROR: {exc}", file=sys.stderr)
+            return 1
+
+    elif args.command == "generate-specs":
+        try:
+            repo_def = get_approved_repository(args.repo)
+            validated_sha = validate_commit_sha(args.commit)
+
+            if repo_def.id != "click":
+                raise TaskFactoryError(
+                    f"Specification generator for repository '{repo_def.id}' ({repo_def.language}) is not yet implemented. "
+                    "Only 'click' (Python) is supported in Phase 5D."
+                )
+
+            workspace_dir = Path(args.workspace) if args.workspace else Path.cwd() / "workspace" / "intake"
+            checkout_dir = workspace_dir / repo_def.id
+
+            discovery_path = (
+                Path(args.discovery)
+                if args.discovery
+                else Path.cwd() / "workspace" / "discovery" / repo_def.id / validated_sha / "opportunities.json"
+            )
+
+            # Execute specification engine
+            intake_service = RepositoryIntakeService(base_workspace_dir=workspace_dir)
+            engine = TaskSpecificationEngine(checkout_dir=checkout_dir, intake_service=intake_service)
+            report = engine.generate_from_report(
+                report_input=discovery_path,
+                expected_repo_id=repo_def.id,
+                expected_commit_sha=validated_sha,
+            )
+
+            output_path = (
+                Path(args.output)
+                if args.output
+                else Path.cwd() / "workspace" / "task_specs" / repo_def.id / validated_sha / "task_specs.json"
+            )
+            write_task_specification_report_atomic(output_path, report, overwrite=args.overwrite)
+
+            if args.json:
+                print(serialize_task_specification_report(report))
+            else:
+                print("============================================================")
+                print("TASK SPECIFICATION GENERATION: SUCCESS")
+                print("============================================================")
+                print(f"Repository ID:       {report.repository_id}")
+                print(f"Commit SHA:          {report.commit_sha}")
+                print(f"Engine Version:      v{report.specification_engine_version}")
+                print(f"Opportunities Eval:  {report.total_opportunities_evaluated}")
+                print(f"Specs Generated:     {report.specifications_generated_count}")
+                print(f"Distinctness:        {report.distinctness_summary}")
+                print(f"Report File:         {output_path}")
+                print("============================================================")
+                print("GENERATED SPECIFICATIONS:")
+                for spec in report.specifications:
+                    print(f"  [{spec.task_id}] {spec.title}")
+                    print(f"    Source Opportunity: {spec.source_opportunity_id}")
+                    print(f"    Status:             {spec.status}")
+                    print(f"    Distinctness:       {spec.distinctness.classification}")
                 print("============================================================")
             return 0
         except TaskFactoryError as exc:

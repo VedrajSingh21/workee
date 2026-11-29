@@ -59,3 +59,13 @@ class UnsafeCheckoutError(WorkspaceCollisionError):
 class ProvenanceError(TaskFactoryError):
     """Raised when provenance generation or serialization fails."""
     pass
+
+
+class SpecificationError(TaskFactoryError):
+    """Base exception for task specification generation errors."""
+    pass
+
+
+class SpecificationValidationError(SpecificationError):
+    """Raised when input discovery report or evidence fails validation."""
+    pass

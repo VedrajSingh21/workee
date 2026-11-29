@@ -53,7 +53,8 @@ To maintain technical credibility, all capabilities are explicitly classified in
 ### VERIFIED (Implemented, Tested & Empirically Validated)
 - **Repository Intake Engine:** Reusable production service (`src/task_factory/`) for immutable commit checkout, approved repository registry enforcement (`click`, `zod`, `jsoncpp`), strict 40-character hexadecimal commit validation, detached HEAD checkout verification, safe non-destructive workspace handling, atomic provenance emission, and CLI (`task-factory intake`). Validated by a deterministic unit test suite (`tests/unit/`).
 - **Repository AST & Public API Analyzer (Python / Click):** Dedicated structural and API intelligence component (`src/task_factory/analyzers/`) providing standard-library Python AST parsing, symbol visibility resolution corroborated against `click/__init__.py` package exports, inheritance and decorator extraction, test file mapping, 7 cataloged extension points (Option, Parameter, Command, Group, Context, ParamType, OptionParser), prohibited-path assertion, atomic serialization to `workspace/analysis/click/<commit_sha>/analysis.json`, and CLI integration (`task-factory analyze`). Validated with 100% pass rate across dedicated unit tests and verified deterministic byte-for-byte serialization.
-- **Feature Opportunity Discovery Engine (Python / Click):** Deterministic, evidence-backed capability gap discovery pipeline (`src/task_factory/discovery/`) consuming Phase 5A intake provenance and Phase 5B AST analysis. Extracts architectural signals, generates hypotheses, verifies baseline novelty against the clean pinned Click checkout, strictly rejects Candidate 1 overlaps (`CANDIDATE_1_OVERLAP`), already implemented features (`ALREADY_IMPLEMENTED`), cosmetic aliases (`NOT_SUBSTANTIVE`), and unbounded scopes (`UNBOUNDED_IMPLEMENTATION`). Computes an explainable 0–100 ranking score across 6 dimensions, serializes atomic JSON to `workspace/discovery/click/<commit_sha>/opportunities.json`, and integrates via CLI (`task-factory discover`). Validated across 96 comprehensive task factory unit tests.
+- **Feature Opportunity Discovery Engine (Python / Click):** Deterministic, evidence-backed capability gap discovery pipeline (`src/task_factory/discovery/`) consuming Phase 5A intake provenance and Phase 5B AST analysis. Extracts architectural signals, generates hypotheses, verifies baseline novelty against the clean pinned Click checkout, strictly rejects Candidate 1 overlaps (`CANDIDATE_1_OVERLAP`), already implemented features (`ALREADY_IMPLEMENTED`), cosmetic aliases (`NOT_SUBSTANTIVE`), and unbounded scopes (`UNBOUNDED_IMPLEMENTATION`). Computes an explainable 0–100 ranking score across 6 dimensions, serializes atomic JSON to `workspace/discovery/click/<commit_sha>/opportunities.json`, and integrates via CLI (`task-factory discover`).
+- **Task Specification Generator (Python / Click):** Deterministic blueprint generation engine (`src/task_factory/specification/`) that converts validated Phase 5C feature opportunities into comprehensive, evidence-backed coding task specifications. Features strict input validation and provenance verification, stable fingerprint-based task IDs (zero timestamps, zero randomness), distinctness auditing against Candidate 1 and sibling specifications, and structured Click specification building (problem statements, limitations, expected behavior, requirements, verifiable acceptance criteria, grounded edge cases, scope boundaries, and risk reviews). Serializes atomic JSON to `workspace/task_specs/click/<commit_sha>/task_specs.json` and integrates via CLI (`task-factory generate-specs`). Validated across 130 comprehensive task factory unit tests.
 - **Harbor 0.25.0 CI Smoke Test:** Automated GitHub Actions workflow (`.github/workflows/harbor_smoke_test.yml`) running a containerized Harbor 0.25.0 smoke-test task (`tasks/harbor_smoke_test/`) under Docker with an oracle agent (`harbor_smoke_test__U2EN3eE`), passing with reward `1.0`.
 - **Click Candidate 1 Task Packaging & Remote CI Verification:** Fully packaged Harbor 0.25.x task (`tasks/click_mutually_exclusive_options/`) for Click 8.1.8 declarative `mutually_exclusive` option feature. Includes unified reference patch (`solution/implementation.patch`), 40-test regression and feature suite (`tests/test_mutually_exclusive.py`), zero Harbor lint findings, empirical G1 NOP classification (`API_SURFACE_ABSENCE`: 40 tests fail against unpatched Click baseline with `TypeError: Parameter.__init__() got an unexpected keyword argument 'mutually_exclusive'`), local Python 3.12 test validation (40 feature tests passed and 637 baseline regression tests passed against patched workspace), and containerized remote Harbor 0.25.0 Oracle validation in GitHub Actions (workflow run `46153522871` on `ubuntu-latest` using Docker; tested commit `650a1559d4790a65444e9e53e8aa921221edbaa8`, ancestor of `d8a342b`; trial `click_mutually_exclusive_options__xEM5uyy`; reward `1.0` in both `result.json` and raw verifier `reward.txt`; all 40 tests passed in 0.15s; smoke task Oracle also passed with reward `1.0`).
 - **Workflow Verifier Test Harness:** Dedicated CI test harness (`tests/ci/test_workflow_verifier.py`) providing 31 positive and negative test cases verifying ISO-8601 UTC timestamp ordering, single-directory discovery, and strict reward extraction.
@@ -115,6 +116,15 @@ coding-task-factory/
 │       │   ├── scoring.py              # Transparent 6-dimensional scoring model
 │       │   ├── serialization.py        # Atomic report writer and JSON serializer
 │       │   └── signals.py              # AST signal extractor
+│       ├── specification/              # Phase 5D Task Specification Generator
+│       │   ├── __init__.py             # Specification exports
+│       │   ├── click_adapter.py        # Click-specific specification builder
+│       │   ├── distinctness.py         # Distinctness analyzer & duplicate prevention
+│       │   ├── fingerprint.py          # Deterministic task ID computation
+│       │   ├── generator.py            # TaskSpecificationEngine orchestrator
+│       │   ├── models.py               # Task specification schemas and dataclasses
+│       │   ├── serialization.py        # Atomic specification writer & host-path protection
+│       │   └── validator.py            # Strict input validation & provenance checker
 │       ├── cli.py                      # task-factory command-line interface
 │       ├── errors.py                   # Domain exceptions
 │       ├── git.py                      # Isolated Git subprocess operations
@@ -139,7 +149,7 @@ coding-task-factory/
 ├── tests/
 │   ├── ci/
 │   │   └── test_workflow_verifier.py   # 31-case test harness for CI workflow verifier
-│   └── unit/                           # 96 deterministic unit tests for task factory core
+│   └── unit/                           # 130 deterministic unit tests for task factory core
 │       ├── test_cli.py
 │       ├── test_commit_validation.py
 │       ├── test_git_operations.py
@@ -150,15 +160,21 @@ coding-task-factory/
 │       │   ├── test_models.py
 │       │   ├── test_python_ast.py
 │       │   └── test_serialization.py
-│       └── discovery/                  # 27 unit tests for Phase 5C & 5C.1 Discovery Engine
-│           ├── test_audit.py
-│           ├── test_engine.py
-│           ├── test_models.py
-│           ├── test_novelty.py
-│           ├── test_rules.py
-│           ├── test_scoring.py
+│       ├── discovery/                  # 27 unit tests for Phase 5C & 5C.1 Discovery Engine
+│       │   ├── test_audit.py
+│       │   ├── test_engine.py
+│       │   ├── test_models.py
+│       │   ├── test_novelty.py
+│       │   ├── test_rules.py
+│       │   ├── test_scoring.py
+│       │   ├── test_serialization.py
+│       │   └── test_signals.py
+│       └── specification/              # 34 unit tests for Phase 5D Specification Generator
+│           ├── test_distinctness.py
+│           ├── test_fingerprint.py
+│           ├── test_generator.py
 │           ├── test_serialization.py
-│           └── test_signals.py
+│           └── test_validator.py
 ├── .gitignore                          # Excludes virtual environments, workspaces, and caches
 ├── requirements-ci.txt                 # Pinned dependencies for CI verifier (pyyaml==6.0.2)
 ├── 01_Complete_Project_Plan.md         # Internal architectural specification
@@ -208,7 +224,7 @@ pip install -r requirements-ci.txt
 ```
 
 ### Step 3: Run Task Factory CLI Commands
-Run repository intake and repository intelligence AST analysis directly:
+Run repository intake, repository intelligence AST analysis, feature discovery, and task specification generation directly:
 ```bash
 # 1. Take in an approved repository at an immutable commit
 python -m task_factory intake --repo click --commit 934813e4d421071a1b3db3973c02fe2721359a6e
@@ -218,7 +234,12 @@ python -m task_factory analyze --repo click --commit 934813e4d421071a1b3db3973c0
 
 # 3. Discover substantive feature development opportunities
 python -m task_factory discover --repo click --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+
+# 4. Generate structured, evidence-backed task specifications
+python -m task_factory generate-specs --repo click --commit 934813e4d421071a1b3db3973c02fe2721359a6e
 ```
+
+> **Note on Task Specification Status:** Task specifications are generated blueprints. They are not verified benchmark tasks and have not passed reference-solution, feature-test, NOP/Oracle, regression, mutation, or blind-solver validation. Those validations occur in subsequent pipeline phases (Phase 5E Reference Solutions, Phase 5F Feature Tests, and Phase 6 Harbor Packaging).
 
 ### Step 4: Run the Workflow Verifier Harness
 The repository includes a dedicated harness that validates the exact verification logic executed in GitHub Actions:
