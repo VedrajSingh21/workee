@@ -32,10 +32,10 @@ task-factory --help
 ## 2. Configuration & Precedence
 
 `task-factory` evaluates configuration settings with strict, predictable precedence:
-$$\text{CLI Arguments} > \text{Project Configuration TOML} > \text{Documented Defaults}$$
+$$\text{Explicit CLI Arguments} > \text{Project Configuration TOML} > \text{Documented Defaults}$$
 
 ### Configuration Search Order:
-1. `--config-path <path>` (explicit CLI flag)
+1. `--config-path <path>` (explicit CLI flag; accepted globally before or after subcommands)
 2. `.taskfactory.toml` in current working directory
 3. `config/task_factory.toml`
 4. Default built-in settings
@@ -54,7 +54,7 @@ timeout_seconds = 180.0
 click = "934813e4d421071a1b3db3973c02fe2721359a6e"
 ```
 
-### Inspecting Configuration:
+### Inspecting & Validating Configuration:
 ```bash
 # Display resolved configuration
 task-factory config show
@@ -62,82 +62,90 @@ task-factory config show
 # Output structured JSON
 task-factory config show --json
 
-# Validate configured directories and approved repositories
+# Validate configuration structure, directory existence, approved repos, commit SHAs, python executable, and timeouts
 task-factory config validate
+
+# Output validation status and any diagnostic errors as JSON
+task-factory config validate --json
 ```
 
 ---
 
 ## 3. Command Reference
 
+All operational commands automatically inherit configured defaults (`default_repo`, `intake_dir`, `workspace_root`, `tasks_dir`, `pinned_commits`, and `timeout_seconds`). Any explicit CLI flag overrides the configuration.
+
 ### `task-factory intake`
 Fetches and clones an approved repository at an immutable Git commit SHA.
 ```bash
-task-factory intake --repo click --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+task-factory intake --commit 934813e4d421071a1b3db3973c02fe2721359a6e
 ```
-- **Required:** `--repo <id>`, `--commit <sha40>`
-- **Optional:** `--workspace <dir>`, `--json`
+- **Required:** `--commit <sha40>`
+- **Optional:** `--repo <id>` (defaults to `config.default_repo`, e.g. `click`), `--workspace <dir>` (defaults to `config.intake_dir`), `--config-path <path>`, `--json`
 
 ---
 
 ### `task-factory analyze`
 Statically inspects repository AST and extracts public API inventory and extension points.
 ```bash
-task-factory analyze --repo click --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+task-factory analyze --commit 934813e4d421071a1b3db3973c02fe2721359a6e
 ```
-- **Required:** `--repo <id>`, `--commit <sha40>`
-- **Optional:** `--workspace <dir>`, `--output <path>`, `--json`
+- **Required:** `--commit <sha40>`
+- **Optional:** `--repo <id>` (defaults to `config.default_repo`), `--workspace <dir>` (defaults to `config.intake_dir`), `--output <path>`, `--config-path <path>`, `--json`
 
 ---
 
 ### `task-factory discover`
 Identifies candidate feature opportunities and capability gaps against the clean baseline.
 ```bash
-task-factory discover --repo click --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+task-factory discover --commit 934813e4d421071a1b3db3973c02fe2721359a6e
 ```
-- **Required:** `--repo <id>`, `--commit <sha40>`
-- **Optional:** `--workspace <dir>`, `--output <path>`, `--overwrite`, `--json`
+- **Required:** `--commit <sha40>`
+- **Optional:** `--repo <id>` (defaults to `config.default_repo`), `--workspace <dir>` (defaults to `config.intake_dir`), `--output <path>`, `--overwrite`, `--config-path <path>`, `--json`
 
 ---
 
 ### `task-factory generate-specs`
 Translates accepted feature opportunities into structured, evidence-backed task specifications.
 ```bash
-task-factory generate-specs --repo click --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+task-factory generate-specs --commit 934813e4d421071a1b3db3973c02fe2721359a6e
 ```
-- **Required:** `--repo <id>`, `--commit <sha40>`
-- **Optional:** `--discovery <path>`, `--output <path>`, `--overwrite`, `--json`
+- **Required:** `--commit <sha40>`
+- **Optional:** `--repo <id>` (defaults to `config.default_repo`), `--workspace <dir>` (defaults to `config.intake_dir`), `--discovery <path>`, `--output <path>`, `--overwrite`, `--config-path <path>`, `--json`
 
 ---
 
 ### `task-factory generate-solutions`
 Generates minimal, surgical reference implementation patches against the pinned repository baseline.
 ```bash
-task-factory generate-solutions --repo click --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+task-factory generate-solutions --commit 934813e4d421071a1b3db3973c02fe2721359a6e
 ```
-- **Required:** `--repo <id>`, `--commit <sha40>`
-- **Optional:** `--spec-path <path>`, `--output-dir <dir>`, `--overwrite`, `--json`
+- **Required:** `--commit <sha40>`
+- **Optional:** `--repo <id>` (defaults to `config.default_repo`), `--workspace <dir>` (defaults to `config.intake_dir`), `--spec-path <path>`, `--output-dir <dir>`, `--overwrite`, `--config-path <path>`, `--json`
 
 ---
 
 ### `task-factory generate-tests`
 Builds independent behavioral test suites from validated task specifications.
 ```bash
-task-factory generate-tests --repo click --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+task-factory generate-tests --commit 934813e4d421071a1b3db3973c02fe2721359a6e
 ```
-- **Required:** `--repo <id>`, `--commit <sha40>`
-- **Optional:** `--spec-path <path>`, `--solutions-dir <dir>`, `--output-dir <dir>`, `--skip-validation`, `--overwrite`, `--json`
+- **Required:** `--commit <sha40>`
+- **Optional:** `--repo <id>` (defaults to `config.default_repo`), `--workspace <dir>` (defaults to `config.intake_dir`), `--spec-path <path>`, `--solutions-dir <dir>`, `--output-dir <dir>`, `--skip-validation`, `--overwrite`, `--config-path <path>`, `--json`
 
 ---
 
 ### `task-factory tasks`
 Lists and inspects packaged benchmark tasks.
 ```bash
-# List all discovered benchmark tasks
+# List all discovered benchmark tasks (defaults to config.tasks_dir)
 task-factory tasks list
 
 # Inspect detailed metadata for a task package
 task-factory tasks info click_option_dependent
+
+# Specify custom tasks directory or config path
+task-factory tasks list --tasks-dir custom_tasks --config-path custom.toml
 
 # JSON output
 task-factory tasks list --json
@@ -157,6 +165,9 @@ task-factory validate --task click_option_dependent
 
 # Diagnostic fast subset (strictly cannot produce an overall task PASS)
 task-factory validate --fast-baseline
+
+# Custom tasks directory or config path
+task-factory validate --tasks-dir custom_tasks --config-path custom.toml
 ```
 
 #### Quality Gates Evaluated:

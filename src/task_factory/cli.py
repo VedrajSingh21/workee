@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 from task_factory.analyzers import ClickAnalyzer, serialize_analysis_result, write_analysis_result_atomic
-from task_factory.config import ConfigurationError, TaskFactoryConfig, load_config
+from task_factory.config import ConfigurationError, TaskFactoryConfig, load_config, validate_configuration
 from task_factory.discovery import DiscoveryEngine, serialize_discovery_report, write_discovery_report_atomic
 from task_factory.errors import TaskFactoryError
 from task_factory.intake import RepositoryIntakeService
@@ -53,6 +53,12 @@ def build_parser() -> argparse.ArgumentParser:
         version="task-factory 0.1.0",
         help="Show program version number and exit",
     )
+    config_parent = argparse.ArgumentParser(add_help=False)
+    config_parent.add_argument(
+        "--config-path",
+        default=argparse.SUPPRESS,
+        help="Path to custom configuration file (optional; defaults to config/task_factory.toml or .taskfactory.toml)",
+    )
     parser.add_argument(
         "--config-path",
         default=None,
@@ -63,12 +69,13 @@ def build_parser() -> argparse.ArgumentParser:
     # intake subcommand
     intake_parser = subparsers.add_parser(
         "intake",
+        parents=[config_parent],
         help="Clone or fetch an approved repository at an exact immutable commit.",
     )
     intake_parser.add_argument(
         "--repo",
-        required=True,
-        help="Approved repository ID (e.g. click, zod, jsoncpp)",
+        default=None,
+        help="Approved repository ID (defaults to config default_repo, e.g. click)",
     )
     intake_parser.add_argument(
         "--commit",
@@ -78,7 +85,7 @@ def build_parser() -> argparse.ArgumentParser:
     intake_parser.add_argument(
         "--workspace",
         default=None,
-        help="Custom workspace directory for checkouts (optional)",
+        help="Custom workspace directory for checkouts (optional; defaults to config intake_dir)",
     )
     intake_parser.add_argument(
         "--json",
@@ -89,12 +96,13 @@ def build_parser() -> argparse.ArgumentParser:
     # analyze subcommand
     analyze_parser = subparsers.add_parser(
         "analyze",
+        parents=[config_parent],
         help="Statically analyze repository AST and public API inventory.",
     )
     analyze_parser.add_argument(
         "--repo",
-        required=True,
-        help="Approved repository ID (e.g. click)",
+        default=None,
+        help="Approved repository ID (defaults to config default_repo, e.g. click)",
     )
     analyze_parser.add_argument(
         "--commit",
@@ -104,7 +112,7 @@ def build_parser() -> argparse.ArgumentParser:
     analyze_parser.add_argument(
         "--workspace",
         default=None,
-        help="Custom workspace directory for checkouts (optional)",
+        help="Custom intake workspace directory for checkouts (optional; defaults to config intake_dir)",
     )
     analyze_parser.add_argument(
         "--output",
@@ -120,12 +128,13 @@ def build_parser() -> argparse.ArgumentParser:
     # discover subcommand
     discover_parser = subparsers.add_parser(
         "discover",
+        parents=[config_parent],
         help="Discover feature opportunities and capability gaps from repository AST and extension points.",
     )
     discover_parser.add_argument(
         "--repo",
-        required=True,
-        help="Approved repository ID (e.g. click)",
+        default=None,
+        help="Approved repository ID (defaults to config default_repo, e.g. click)",
     )
     discover_parser.add_argument(
         "--commit",
@@ -135,7 +144,7 @@ def build_parser() -> argparse.ArgumentParser:
     discover_parser.add_argument(
         "--workspace",
         default=None,
-        help="Custom workspace directory for checkouts (optional)",
+        help="Custom intake workspace directory for checkouts (optional; defaults to config intake_dir)",
     )
     discover_parser.add_argument(
         "--output",
@@ -156,12 +165,13 @@ def build_parser() -> argparse.ArgumentParser:
     # generate-specs subcommand
     specs_parser = subparsers.add_parser(
         "generate-specs",
+        parents=[config_parent],
         help="Generate structured, evidence-backed coding task specifications from accepted discovery opportunities.",
     )
     specs_parser.add_argument(
         "--repo",
-        required=True,
-        help="Approved repository ID (e.g. click)",
+        default=None,
+        help="Approved repository ID (defaults to config default_repo, e.g. click)",
     )
     specs_parser.add_argument(
         "--commit",
@@ -176,7 +186,7 @@ def build_parser() -> argparse.ArgumentParser:
     specs_parser.add_argument(
         "--workspace",
         default=None,
-        help="Custom workspace directory for checkouts (optional)",
+        help="Custom intake workspace directory for checkouts (optional; defaults to config intake_dir)",
     )
     specs_parser.add_argument(
         "--output",
@@ -197,12 +207,13 @@ def build_parser() -> argparse.ArgumentParser:
     # generate-solutions subcommand
     solutions_parser = subparsers.add_parser(
         "generate-solutions",
+        parents=[config_parent],
         help="Generate minimal, reproducible reference implementation patches from validated task specifications.",
     )
     solutions_parser.add_argument(
         "--repo",
-        required=True,
-        help="Approved repository ID (e.g. click)",
+        default=None,
+        help="Approved repository ID (defaults to config default_repo, e.g. click)",
     )
     solutions_parser.add_argument(
         "--commit",
@@ -217,7 +228,7 @@ def build_parser() -> argparse.ArgumentParser:
     solutions_parser.add_argument(
         "--workspace",
         default=None,
-        help="Custom workspace directory for checkouts (optional)",
+        help="Custom intake workspace directory for checkouts (optional; defaults to config intake_dir)",
     )
     solutions_parser.add_argument(
         "--output-dir",
@@ -238,12 +249,13 @@ def build_parser() -> argparse.ArgumentParser:
     # generate-tests subcommand
     tests_parser = subparsers.add_parser(
         "generate-tests",
+        parents=[config_parent],
         help="Generate independent behavioral test suites from validated task specifications.",
     )
     tests_parser.add_argument(
         "--repo",
-        required=True,
-        help="Approved repository ID (e.g. click)",
+        default=None,
+        help="Approved repository ID (defaults to config default_repo, e.g. click)",
     )
     tests_parser.add_argument(
         "--commit",
@@ -289,6 +301,7 @@ def build_parser() -> argparse.ArgumentParser:
     # validate subcommand
     validate_parser = subparsers.add_parser(
         "validate",
+        parents=[config_parent],
         help="Execute unified quality gates and validation orchestration across benchmark tasks.",
         description="Execute unified quality gates and validation orchestration across benchmark tasks.",
     )
@@ -351,7 +364,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     tasks_sub = tasks_parser.add_subparsers(dest="tasks_action", required=True)
     
-    tasks_list_parser = tasks_sub.add_parser("list", help="List all packaged benchmark tasks")
+    tasks_list_parser = tasks_sub.add_parser(
+        "list",
+        parents=[config_parent],
+        help="List all packaged benchmark tasks",
+    )
     tasks_list_parser.add_argument(
         "--tasks-dir",
         default=None,
@@ -363,7 +380,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Output task list as JSON",
     )
 
-    tasks_info_parser = tasks_sub.add_parser("info", help="Display detailed metadata for a task package")
+    tasks_info_parser = tasks_sub.add_parser(
+        "info",
+        parents=[config_parent],
+        help="Display detailed metadata for a task package",
+    )
     tasks_info_parser.add_argument(
         "task_name",
         help="Task ID or directory name (e.g. click_option_dependent)",
@@ -387,11 +408,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     config_sub = config_parser.add_subparsers(dest="config_action", required=True)
     
-    config_show_parser = config_sub.add_parser("show", help="Show resolved configuration settings")
-    config_show_parser.add_argument(
-        "--config-path",
-        default=None,
-        help="Custom configuration TOML path (optional)",
+    config_show_parser = config_sub.add_parser(
+        "show",
+        parents=[config_parent],
+        help="Show resolved configuration settings",
     )
     config_show_parser.add_argument(
         "--json",
@@ -399,11 +419,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="Output configuration as JSON",
     )
 
-    config_validate_parser = config_sub.add_parser("validate", help="Validate configuration and repositories")
-    config_validate_parser.add_argument(
-        "--config-path",
-        default=None,
-        help="Custom configuration TOML path (optional)",
+    config_validate_parser = config_sub.add_parser(
+        "validate",
+        parents=[config_parent],
+        help="Validate configuration and repositories",
     )
     config_validate_parser.add_argument(
         "--json",
@@ -421,12 +440,48 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
+    cfg_path = getattr(args, "config_path", None)
+
+    # config validate handles its own multi-error collection and formatting
+    if args.command == "config" and getattr(args, "config_action", None) == "validate":
+        is_valid, errors, cfg = validate_configuration(config_path=cfg_path)
+        status_str = "VALID" if is_valid else "INVALID"
+        cfg_source = (cfg.config_source if cfg else None) or cfg_path or "Default Settings"
+
+        if args.json:
+            out = {
+                "status": status_str,
+                "config_source": cfg_source,
+                "errors": errors,
+                "config": cfg.to_dict() if cfg else None,
+            }
+            print(json.dumps(out, indent=2))
+        else:
+            print("============================================================")
+            print(f"CONFIGURATION INTEGRITY: {status_str}")
+            print("============================================================")
+            print(f"Config Source:  {cfg_source}")
+            if errors:
+                for err in errors:
+                    print(f"  - ERROR: {err}")
+            else:
+                print("  * All configured paths and approved repositories are valid.")
+            print("============================================================")
+        return 0 if is_valid else 1
+
+    try:
+        cfg = load_config(config_path=cfg_path)
+    except ConfigurationError as exc:
+        print(f"CONFIGURATION ERROR: {exc}", file=sys.stderr)
+        return 1
+
     if args.command == "intake":
-        workspace_dir = Path(args.workspace) if args.workspace else None
+        repo_id = args.repo or cfg.default_repo
+        workspace_dir = Path(args.workspace) if args.workspace else cfg.intake_dir
         service = RepositoryIntakeService(base_workspace_dir=workspace_dir)
 
         try:
-            result = service.intake(repo_id=args.repo, commit_sha=args.commit)
+            result = service.intake(repo_id=repo_id, commit_sha=args.commit)
             if args.json:
                 print(json.dumps(result.provenance.to_dict(), indent=2))
             else:
@@ -452,7 +507,8 @@ def main(argv: list[str] | None = None) -> int:
 
     elif args.command == "analyze":
         try:
-            repo_def = get_approved_repository(args.repo)
+            repo_id = args.repo or cfg.default_repo
+            repo_def = get_approved_repository(repo_id)
             validated_sha = validate_commit_sha(args.commit)
 
             if repo_def.id != "click":
@@ -461,7 +517,7 @@ def main(argv: list[str] | None = None) -> int:
                     "Only 'click' (Python) is supported in Phase 5B."
                 )
 
-            workspace_dir = Path(args.workspace) if args.workspace else Path.cwd() / "workspace" / "intake"
+            workspace_dir = Path(args.workspace) if args.workspace else cfg.intake_dir
             checkout_dir = workspace_dir / repo_def.id
 
             # Comprehensive provenance, path safety, and Git state validation via RepositoryIntakeService
@@ -478,7 +534,7 @@ def main(argv: list[str] | None = None) -> int:
             output_path = (
                 Path(args.output)
                 if args.output
-                else Path.cwd() / "workspace" / "analysis" / repo_def.id / validated_sha / "analysis.json"
+                else cfg.workspace_root / "analysis" / repo_def.id / validated_sha / "analysis.json"
             )
             write_analysis_result_atomic(output_path, result)
 
@@ -508,7 +564,8 @@ def main(argv: list[str] | None = None) -> int:
 
     elif args.command == "discover":
         try:
-            repo_def = get_approved_repository(args.repo)
+            repo_id = args.repo or cfg.default_repo
+            repo_def = get_approved_repository(repo_id)
             validated_sha = validate_commit_sha(args.commit)
 
             if repo_def.id != "click":
@@ -517,7 +574,7 @@ def main(argv: list[str] | None = None) -> int:
                     "Only 'click' (Python) is supported in Phase 5C."
                 )
 
-            workspace_dir = Path(args.workspace) if args.workspace else Path.cwd() / "workspace" / "intake"
+            workspace_dir = Path(args.workspace) if args.workspace else cfg.intake_dir
             checkout_dir = workspace_dir / repo_def.id
 
             # Comprehensive provenance and checkout validation
@@ -539,7 +596,7 @@ def main(argv: list[str] | None = None) -> int:
             output_path = (
                 Path(args.output)
                 if args.output
-                else Path.cwd() / "workspace" / "discovery" / repo_def.id / validated_sha / "opportunities.json"
+                else cfg.workspace_root / "discovery" / repo_def.id / validated_sha / "opportunities.json"
             )
             write_discovery_report_atomic(output_path, report, overwrite=args.overwrite)
 
@@ -576,7 +633,8 @@ def main(argv: list[str] | None = None) -> int:
 
     elif args.command == "generate-specs":
         try:
-            repo_def = get_approved_repository(args.repo)
+            repo_id = args.repo or cfg.default_repo
+            repo_def = get_approved_repository(repo_id)
             validated_sha = validate_commit_sha(args.commit)
 
             if repo_def.id != "click":
@@ -585,13 +643,13 @@ def main(argv: list[str] | None = None) -> int:
                     "Only 'click' (Python) is supported in Phase 5D."
                 )
 
-            workspace_dir = Path(args.workspace) if args.workspace else Path.cwd() / "workspace" / "intake"
+            workspace_dir = Path(args.workspace) if args.workspace else cfg.intake_dir
             checkout_dir = workspace_dir / repo_def.id
 
             discovery_path = (
                 Path(args.discovery)
                 if args.discovery
-                else Path.cwd() / "workspace" / "discovery" / repo_def.id / validated_sha / "opportunities.json"
+                else cfg.workspace_root / "discovery" / repo_def.id / validated_sha / "opportunities.json"
             )
 
             # Execute specification engine
@@ -606,7 +664,7 @@ def main(argv: list[str] | None = None) -> int:
             output_path = (
                 Path(args.output)
                 if args.output
-                else Path.cwd() / "workspace" / "task_specs" / repo_def.id / validated_sha / "task_specs.json"
+                else cfg.workspace_root / "task_specs" / repo_def.id / validated_sha / "task_specs.json"
             )
             write_task_specification_report_atomic(output_path, report, overwrite=args.overwrite)
 
@@ -641,7 +699,8 @@ def main(argv: list[str] | None = None) -> int:
 
     elif args.command == "generate-solutions":
         try:
-            repo_def = get_approved_repository(args.repo)
+            repo_id = args.repo or cfg.default_repo
+            repo_def = get_approved_repository(repo_id)
             if repo_def.id != "click":
                 print(
                     f"ERROR: Solution generator for repository '{repo_def.id}' ({repo_def.language}) is not yet implemented.",
@@ -653,14 +712,14 @@ def main(argv: list[str] | None = None) -> int:
             workspace_dir = (
                 Path(args.workspace).resolve()
                 if args.workspace
-                else Path.cwd() / "workspace" / "intake"
+                else cfg.intake_dir.resolve()
             )
             checkout_dir = workspace_dir / repo_def.id
 
             spec_path = (
                 Path(args.spec_path).resolve()
                 if args.spec_path
-                else Path.cwd() / "workspace" / "task_specs" / repo_def.id / validated_sha / "task_specs.json"
+                else (cfg.workspace_root / "task_specs" / repo_def.id / validated_sha / "task_specs.json").resolve()
             )
 
             if not spec_path.is_file():
@@ -682,7 +741,7 @@ def main(argv: list[str] | None = None) -> int:
             output_dir = (
                 Path(args.output_dir).resolve()
                 if args.output_dir
-                else Path.cwd() / "workspace" / "solutions" / repo_def.id / validated_sha
+                else (cfg.workspace_root / "solutions" / repo_def.id / validated_sha).resolve()
             )
             output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -738,23 +797,30 @@ def main(argv: list[str] | None = None) -> int:
 
     elif args.command == "generate-tests":
         validated_sha = validate_commit_sha(args.commit)
-        repo_def = get_approved_repository(args.repo)
+        repo_id = args.repo or cfg.default_repo
+        repo_def = get_approved_repository(repo_id)
 
-        intake_dir = (
-            Path(args.workspace).resolve() / "intake" / repo_def.id
-            if args.workspace
-            else Path.cwd() / "workspace" / "intake" / repo_def.id
-        )
+        if args.workspace:
+            w_path = Path(args.workspace).resolve()
+            if (w_path / repo_def.id).is_dir():
+                intake_dir = w_path / repo_def.id
+            elif (w_path / "intake" / repo_def.id).is_dir():
+                intake_dir = w_path / "intake" / repo_def.id
+            else:
+                intake_dir = w_path / repo_def.id
+        else:
+            intake_dir = (cfg.intake_dir / repo_def.id).resolve()
 
         spec_file = (
             Path(args.spec_path).resolve()
             if args.spec_path
-            else Path.cwd()
-            / "workspace"
-            / "task_specs"
-            / repo_def.id
-            / validated_sha
-            / "task_specs.json"
+            else (
+                cfg.workspace_root
+                / "task_specs"
+                / repo_def.id
+                / validated_sha
+                / "task_specs.json"
+            ).resolve()
         )
 
         if not spec_file.is_file():
@@ -768,13 +834,13 @@ def main(argv: list[str] | None = None) -> int:
         solutions_dir = (
             Path(args.solutions_dir).resolve()
             if args.solutions_dir
-            else Path.cwd() / "workspace" / "solutions" / repo_def.id / validated_sha
+            else (cfg.workspace_root / "solutions" / repo_def.id / validated_sha).resolve()
         )
 
         output_dir = (
             Path(args.output_dir).resolve()
             if args.output_dir
-            else Path.cwd() / "workspace" / "feature_tests" / repo_def.id / validated_sha
+            else (cfg.workspace_root / "feature_tests" / repo_def.id / validated_sha).resolve()
         )
         output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -788,9 +854,9 @@ def main(argv: list[str] | None = None) -> int:
                 for s in specs_data.get("specifications", [])
             ]
 
-            generator = FeatureTestGenerator(workspace_root=Path.cwd())
+            generator = FeatureTestGenerator(workspace_root=cfg.workspace_root)
             validator = FeatureTestValidator()
-            runner = FeatureTestRunner(workspace_root=Path.cwd(), intake_dir=intake_dir)
+            runner = FeatureTestRunner(workspace_root=cfg.workspace_root, intake_dir=intake_dir)
 
             generated_suites = []
             validation_results = []
@@ -881,17 +947,27 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
     elif args.command == "validate":
-        tasks_dir = Path(args.tasks_dir).resolve() if args.tasks_dir else Path.cwd() / "tasks"
-        intake_dir = Path(args.workspace).resolve() if args.workspace else Path.cwd() / "workspace" / "intake" / "click"
+        tasks_dir = Path(args.tasks_dir).resolve() if args.tasks_dir else cfg.tasks_dir.resolve()
+        if args.workspace:
+            w_path = Path(args.workspace).resolve()
+            if (w_path / "click").is_dir():
+                intake_dir = w_path / "click"
+            elif (w_path / "intake" / "click").is_dir():
+                intake_dir = w_path / "intake" / "click"
+            else:
+                intake_dir = w_path
+        else:
+            intake_dir = (cfg.intake_dir / "click").resolve()
+
         output_file = (
             Path(args.output).resolve()
             if args.output
-            else Path.cwd() / "workspace" / "validation" / "validation_report.json"
+            else (cfg.workspace_root / "validation" / "validation_report.json").resolve()
         )
 
         try:
             engine = QualityValidationEngine(
-                workspace_root=Path.cwd(),
+                workspace_root=cfg.workspace_root,
                 tasks_dir=tasks_dir,
                 intake_dir=intake_dir,
             )
@@ -945,12 +1021,12 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
     elif args.command == "tasks":
-        tasks_dir = Path(args.tasks_dir) if getattr(args, "tasks_dir", None) else Path("tasks")
+        tasks_dir = Path(args.tasks_dir).resolve() if getattr(args, "tasks_dir", None) else cfg.tasks_dir.resolve()
         if not tasks_dir.is_dir():
             print(f"ERROR: Tasks directory not found: {tasks_dir}", file=sys.stderr)
             return 1
 
-        engine = QualityValidationEngine(workspace_root=Path.cwd(), tasks_dir=tasks_dir)
+        engine = QualityValidationEngine(workspace_root=cfg.workspace_root, tasks_dir=tasks_dir)
 
         if args.tasks_action == "list":
             manifests = engine.discover_benchmark_tasks()
@@ -1001,60 +1077,49 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
     elif args.command == "config":
-        cfg_path = getattr(args, "config_path", None)
-        try:
-            cfg = load_config(config_path=cfg_path)
-            if args.config_action == "show":
-                if args.json:
-                    print(json.dumps(cfg.to_dict(), indent=2))
+        if args.config_action == "show":
+            if args.json:
+                print(json.dumps(cfg.to_dict(), indent=2))
+            else:
+                print("============================================================")
+                print("TASK FACTORY CONFIGURATION")
+                print("============================================================")
+                print(f"Config Source:      {cfg.config_source or 'Default Settings'}")
+                print(f"Workspace Root:     {cfg.workspace_root}")
+                print(f"Tasks Directory:    {cfg.tasks_dir}")
+                print(f"Intake Directory:   {cfg.intake_dir}")
+                print(f"Default Repository: {cfg.default_repo}")
+                print(f"Python Executable:  {cfg.python_bin}")
+                print(f"Timeout Seconds:    {cfg.timeout_seconds}s")
+                print("Pinned Commits:")
+                for r_id, sha in cfg.pinned_commits.items():
+                    print(f"  - {r_id}: {sha}")
+                print("============================================================")
+            return 0
+        elif args.config_action == "validate":
+            is_valid, errors, resolved_cfg = validate_configuration(config_path=cfg_path)
+            status_str = "VALID" if is_valid else "INVALID"
+            cfg_source = (resolved_cfg.config_source if resolved_cfg else None) or cfg_path or "Default Settings"
+
+            if args.json:
+                print(json.dumps({
+                    "status": status_str,
+                    "config_source": cfg_source,
+                    "errors": errors,
+                    "config": resolved_cfg.to_dict() if resolved_cfg else None,
+                }, indent=2))
+            else:
+                print("============================================================")
+                print(f"CONFIGURATION INTEGRITY: {status_str}")
+                print("============================================================")
+                print(f"Config Source:  {cfg_source}")
+                if errors:
+                    for err in errors:
+                        print(f"  - ERROR: {err}")
                 else:
-                    print("============================================================")
-                    print("TASK FACTORY CONFIGURATION")
-                    print("============================================================")
-                    print(f"Config Source:      {cfg.config_source or 'Default Settings'}")
-                    print(f"Workspace Root:     {cfg.workspace_root}")
-                    print(f"Tasks Directory:    {cfg.tasks_dir}")
-                    print(f"Intake Directory:   {cfg.intake_dir}")
-                    print(f"Default Repository: {cfg.default_repo}")
-                    print(f"Python Executable:  {cfg.python_bin}")
-                    print(f"Timeout Seconds:    {cfg.timeout_seconds}s")
-                    print("Pinned Commits:")
-                    for r_id, sha in cfg.pinned_commits.items():
-                        print(f"  - {r_id}: {sha}")
-                    print("============================================================")
-                return 0
-            elif args.config_action == "validate":
-                # Validate workspace paths and approved repos
-                errors = []
-                if not cfg.tasks_dir.is_dir():
-                    errors.append(f"Tasks directory does not exist: {cfg.tasks_dir}")
-                
-                status_str = "VALID" if not errors else "INVALID"
-                if args.json:
-                    print(json.dumps({
-                        "status": status_str,
-                        "config_source": cfg.config_source,
-                        "errors": errors,
-                        "config": cfg.to_dict(),
-                    }, indent=2))
-                else:
-                    print("============================================================")
-                    print(f"CONFIGURATION INTEGRITY: {status_str}")
-                    print("============================================================")
-                    print(f"Config Source:  {cfg.config_source or 'Default Settings'}")
-                    if errors:
-                        for err in errors:
-                            print(f"  - ERROR: {err}")
-                    else:
-                        print("  * All configured paths and approved repositories are valid.")
-                    print("============================================================")
-                return 0 if not errors else 1
-        except ConfigurationError as exc:
-            print(f"CONFIGURATION ERROR: {exc}", file=sys.stderr)
-            return 1
-        except Exception as exc:
-            print(f"UNEXPECTED ERROR: {exc}", file=sys.stderr)
-            return 1
+                    print("  * All configured paths and approved repositories are valid.")
+                print("============================================================")
+            return 0 if is_valid else 1
 
     return 0
 
