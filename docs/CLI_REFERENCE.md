@@ -207,7 +207,9 @@ task-factory agent --provider gemini
 - **Infinite Loop Prevention:** `max_tool_rounds: int = 5` strictly caps consecutive function-call rounds and emits an explanatory warning if the model loops without terminating.
 - **Full Gemini History Conversion:** Translates conversation history into standard Gemini `Content` objects containing text, structured `function_call` parts, and structured `function_response` parts rather than flattening into text strings.
 - **Fail-Closed Malformed Call Handling:** Malformed JSON arguments, non-dict parameters, or missing function names are intercepted before execution and reported back as structured tool errors without crashing the session.
-- **Provider Decoupling:** Supports `mock` (deterministic, zero cloud dependence) and `gemini` (live Google GenAI SDK with credentials via `GEMINI_API_KEY`).
+- **Provider Decoupling:** Supports `mock` (deterministic, zero cloud dependence) and `gemini` (canonical `google-genai` SDK with credentials via `GEMINI_API_KEY`).
+- **System Instruction Propagation:** System instructions are passed cleanly via the canonical SDK's `types.GenerateContentConfig(system_instruction=...)` across all initial and multi-round requests.
+- **API Key Protection:** API keys are never leaked in logs, `__repr__`, `__str__`, or exception traces (`***REDACTED***`).
 - **Session Continuity:** Maintains multi-turn conversation context across interactions.
 
 ---
