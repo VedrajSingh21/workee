@@ -54,6 +54,17 @@ timeout_seconds = 180.0
 click = "934813e4d421071a1b3db3973c02fe2721359a6e"
 ```
 
+### Configuration Field Status:
+| Field | Status | Runtime Operational Consumption |
+| :--- | :--- | :--- |
+| `default_repo` | **Operational** | Default repository ID when `--repo` is omitted across commands |
+| `pinned_commits` | **Operational** | Default repository commit SHA when `--commit` is omitted |
+| `workspace_root` | **Operational** | Base directory for analysis, discovery, specs, solutions, test outputs |
+| `tasks_dir` | **Operational** | Path for benchmark task packages discovery and validation |
+| `intake_dir` | **Operational** | Base checkout directory for intake and worktree validation |
+| `python_bin` | **Operational** | Executable passed to `QualityValidationEngine`, `FeatureTestRunner`, and gate subprocesses |
+| `timeout_seconds` | **Operational** | Subprocess execution timeout passed to `RepositoryIntakeService.intake`, `QualityValidationEngine`, and gates |
+
 ### Inspecting & Validating Configuration:
 ```bash
 # Display resolved configuration
@@ -78,60 +89,54 @@ All operational commands automatically inherit configured defaults (`default_rep
 ### `task-factory intake`
 Fetches and clones an approved repository at an immutable Git commit SHA.
 ```bash
-task-factory intake --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+task-factory intake
 ```
-- **Required:** `--commit <sha40>`
-- **Optional:** `--repo <id>` (defaults to `config.default_repo`, e.g. `click`), `--workspace <dir>` (defaults to `config.intake_dir`), `--config-path <path>`, `--json`
+- **Optional:** `--commit <sha40>` (defaults to `config.pinned_commits[repo]`), `--repo <id>` (defaults to `config.default_repo`, e.g. `click`), `--workspace <dir>` (defaults to `config.intake_dir`), `--config-path <path>`, `--json`
 
 ---
 
 ### `task-factory analyze`
 Statically inspects repository AST and extracts public API inventory and extension points.
 ```bash
-task-factory analyze --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+task-factory analyze
 ```
-- **Required:** `--commit <sha40>`
-- **Optional:** `--repo <id>` (defaults to `config.default_repo`), `--workspace <dir>` (defaults to `config.intake_dir`), `--output <path>`, `--config-path <path>`, `--json`
+- **Optional:** `--commit <sha40>` (defaults to `config.pinned_commits[repo]`), `--repo <id>` (defaults to `config.default_repo`), `--workspace <dir>` (defaults to `config.intake_dir`), `--output <path>`, `--config-path <path>`, `--json`
 
 ---
 
 ### `task-factory discover`
 Identifies candidate feature opportunities and capability gaps against the clean baseline.
 ```bash
-task-factory discover --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+task-factory discover
 ```
-- **Required:** `--commit <sha40>`
-- **Optional:** `--repo <id>` (defaults to `config.default_repo`), `--workspace <dir>` (defaults to `config.intake_dir`), `--output <path>`, `--overwrite`, `--config-path <path>`, `--json`
+- **Optional:** `--commit <sha40>` (defaults to `config.pinned_commits[repo]`), `--repo <id>` (defaults to `config.default_repo`), `--workspace <dir>` (defaults to `config.intake_dir`), `--output <path>`, `--overwrite`, `--config-path <path>`, `--json`
 
 ---
 
 ### `task-factory generate-specs`
 Translates accepted feature opportunities into structured, evidence-backed task specifications.
 ```bash
-task-factory generate-specs --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+task-factory generate-specs
 ```
-- **Required:** `--commit <sha40>`
-- **Optional:** `--repo <id>` (defaults to `config.default_repo`), `--workspace <dir>` (defaults to `config.intake_dir`), `--discovery <path>`, `--output <path>`, `--overwrite`, `--config-path <path>`, `--json`
+- **Optional:** `--commit <sha40>` (defaults to `config.pinned_commits[repo]`), `--repo <id>` (defaults to `config.default_repo`), `--workspace <dir>` (defaults to `config.intake_dir`), `--discovery <path>`, `--output <path>`, `--overwrite`, `--config-path <path>`, `--json`
 
 ---
 
 ### `task-factory generate-solutions`
 Generates minimal, surgical reference implementation patches against the pinned repository baseline.
 ```bash
-task-factory generate-solutions --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+task-factory generate-solutions
 ```
-- **Required:** `--commit <sha40>`
-- **Optional:** `--repo <id>` (defaults to `config.default_repo`), `--workspace <dir>` (defaults to `config.intake_dir`), `--spec-path <path>`, `--output-dir <dir>`, `--overwrite`, `--config-path <path>`, `--json`
+- **Optional:** `--commit <sha40>` (defaults to `config.pinned_commits[repo]`), `--repo <id>` (defaults to `config.default_repo`), `--workspace <dir>` (defaults to `config.intake_dir`), `--spec-path <path>`, `--output-dir <dir>`, `--overwrite`, `--config-path <path>`, `--json`
 
 ---
 
 ### `task-factory generate-tests`
 Builds independent behavioral test suites from validated task specifications.
 ```bash
-task-factory generate-tests --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+task-factory generate-tests
 ```
-- **Required:** `--commit <sha40>`
-- **Optional:** `--repo <id>` (defaults to `config.default_repo`), `--workspace <dir>` (defaults to `config.intake_dir`), `--spec-path <path>`, `--solutions-dir <dir>`, `--output-dir <dir>`, `--skip-validation`, `--overwrite`, `--config-path <path>`, `--json`
+- **Optional:** `--commit <sha40>` (defaults to `config.pinned_commits[repo]`), `--repo <id>` (defaults to `config.default_repo`), `--workspace <dir>` (defaults to `config.intake_dir`), `--spec-path <path>`, `--solutions-dir <dir>`, `--output-dir <dir>`, `--skip-validation`, `--overwrite`, `--config-path <path>`, `--json`
 
 ---
 

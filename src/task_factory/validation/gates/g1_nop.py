@@ -107,7 +107,7 @@ class NopValidationGate(BaseQualityGate):
                     capture_output=True,
                     text=True,
                     env={**os.environ, "PYTHONPATH": "src"},
-                    timeout=120.0,
+                    timeout=context.timeout_seconds,
                 )
 
                 total_collected, total_passed, total_failed = self._parse_pytest_summary(proc.stdout)
@@ -136,7 +136,7 @@ class NopValidationGate(BaseQualityGate):
                     capture_output=True,
                     text=True,
                     env={**os.environ, "PYTHONPATH": "src"},
-                    timeout=60.0,
+                    timeout=context.timeout_seconds,
                 )
                 if reg_proc.returncode != 0:
                     end_time_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()

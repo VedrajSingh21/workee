@@ -79,8 +79,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     intake_parser.add_argument(
         "--commit",
-        required=True,
-        help="Exact 40-character hexadecimal Git commit SHA",
+        default=None,
+        help="Exact 40-character hexadecimal Git commit SHA (defaults to pinned_commits from config)",
     )
     intake_parser.add_argument(
         "--workspace",
@@ -106,8 +106,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     analyze_parser.add_argument(
         "--commit",
-        required=True,
-        help="Exact 40-character hexadecimal Git commit SHA",
+        default=None,
+        help="Exact 40-character hexadecimal Git commit SHA (defaults to pinned_commits from config)",
     )
     analyze_parser.add_argument(
         "--workspace",
@@ -138,8 +138,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     discover_parser.add_argument(
         "--commit",
-        required=True,
-        help="Exact 40-character hexadecimal Git commit SHA",
+        default=None,
+        help="Exact 40-character hexadecimal Git commit SHA (defaults to pinned_commits from config)",
     )
     discover_parser.add_argument(
         "--workspace",
@@ -175,8 +175,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     specs_parser.add_argument(
         "--commit",
-        required=True,
-        help="Exact 40-character hexadecimal Git commit SHA",
+        default=None,
+        help="Exact 40-character hexadecimal Git commit SHA (defaults to pinned_commits from config)",
     )
     specs_parser.add_argument(
         "--discovery",
@@ -217,8 +217,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     solutions_parser.add_argument(
         "--commit",
-        required=True,
-        help="Exact 40-character hexadecimal Git commit SHA",
+        default=None,
+        help="Exact 40-character hexadecimal Git commit SHA (defaults to pinned_commits from config)",
     )
     solutions_parser.add_argument(
         "--spec-path",
@@ -259,8 +259,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     tests_parser.add_argument(
         "--commit",
-        required=True,
-        help="Exact 40-character hexadecimal Git commit SHA",
+        default=None,
+        help="Exact 40-character hexadecimal Git commit SHA (defaults to pinned_commits from config)",
     )
     tests_parser.add_argument(
         "--spec-path",
@@ -477,11 +477,22 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "intake":
         repo_id = args.repo or cfg.default_repo
+        commit_target = args.commit or cfg.pinned_commits.get(repo_id)
+        if not commit_target:
+            print(
+                f"ERROR: No commit specified and no pinned commit found for repository '{repo_id}'.",
+                file=sys.stderr,
+            )
+            return 1
         workspace_dir = Path(args.workspace) if args.workspace else cfg.intake_dir
         service = RepositoryIntakeService(base_workspace_dir=workspace_dir)
 
         try:
-            result = service.intake(repo_id=repo_id, commit_sha=args.commit)
+            result = service.intake(
+                repo_id=repo_id,
+                commit_sha=commit_target,
+                timeout=cfg.timeout_seconds,
+            )
             if args.json:
                 print(json.dumps(result.provenance.to_dict(), indent=2))
             else:
@@ -509,7 +520,14 @@ def main(argv: list[str] | None = None) -> int:
         try:
             repo_id = args.repo or cfg.default_repo
             repo_def = get_approved_repository(repo_id)
-            validated_sha = validate_commit_sha(args.commit)
+            commit_target = args.commit or cfg.pinned_commits.get(repo_id)
+            if not commit_target:
+                print(
+                    f"ERROR: No commit specified and no pinned commit found for repository '{repo_id}'.",
+                    file=sys.stderr,
+                )
+                return 1
+            validated_sha = validate_commit_sha(commit_target)
 
             if repo_def.id != "click":
                 raise TaskFactoryError(
@@ -566,7 +584,14 @@ def main(argv: list[str] | None = None) -> int:
         try:
             repo_id = args.repo or cfg.default_repo
             repo_def = get_approved_repository(repo_id)
-            validated_sha = validate_commit_sha(args.commit)
+            commit_target = args.commit or cfg.pinned_commits.get(repo_id)
+            if not commit_target:
+                print(
+                    f"ERROR: No commit specified and no pinned commit found for repository '{repo_id}'.",
+                    file=sys.stderr,
+                )
+                return 1
+            validated_sha = validate_commit_sha(commit_target)
 
             if repo_def.id != "click":
                 raise TaskFactoryError(
@@ -635,7 +660,14 @@ def main(argv: list[str] | None = None) -> int:
         try:
             repo_id = args.repo or cfg.default_repo
             repo_def = get_approved_repository(repo_id)
-            validated_sha = validate_commit_sha(args.commit)
+            commit_target = args.commit or cfg.pinned_commits.get(repo_id)
+            if not commit_target:
+                print(
+                    f"ERROR: No commit specified and no pinned commit found for repository '{repo_id}'.",
+                    file=sys.stderr,
+                )
+                return 1
+            validated_sha = validate_commit_sha(commit_target)
 
             if repo_def.id != "click":
                 raise TaskFactoryError(
@@ -708,7 +740,14 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 return 1
 
-            validated_sha = validate_commit_sha(args.commit)
+            commit_target = args.commit or cfg.pinned_commits.get(repo_id)
+            if not commit_target:
+                print(
+                    f"ERROR: No commit specified and no pinned commit found for repository '{repo_id}'.",
+                    file=sys.stderr,
+                )
+                return 1
+            validated_sha = validate_commit_sha(commit_target)
             workspace_dir = (
                 Path(args.workspace).resolve()
                 if args.workspace
@@ -796,8 +835,15 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
     elif args.command == "generate-tests":
-        validated_sha = validate_commit_sha(args.commit)
         repo_id = args.repo or cfg.default_repo
+        commit_target = args.commit or cfg.pinned_commits.get(repo_id)
+        if not commit_target:
+            print(
+                f"ERROR: No commit specified and no pinned commit found for repository '{repo_id}'.",
+                file=sys.stderr,
+            )
+            return 1
+        validated_sha = validate_commit_sha(commit_target)
         repo_def = get_approved_repository(repo_id)
 
         if args.workspace:
@@ -856,7 +902,12 @@ def main(argv: list[str] | None = None) -> int:
 
             generator = FeatureTestGenerator(workspace_root=cfg.workspace_root)
             validator = FeatureTestValidator()
-            runner = FeatureTestRunner(workspace_root=cfg.workspace_root, intake_dir=intake_dir)
+            runner = FeatureTestRunner(
+                workspace_root=cfg.workspace_root,
+                intake_dir=intake_dir,
+                python_bin=sys.executable if cfg.python_bin == "python" else cfg.python_bin,
+                timeout_seconds=cfg.timeout_seconds,
+            )
 
             generated_suites = []
             validation_results = []
@@ -970,6 +1021,8 @@ def main(argv: list[str] | None = None) -> int:
                 workspace_root=cfg.workspace_root,
                 tasks_dir=tasks_dir,
                 intake_dir=intake_dir,
+                python_bin=sys.executable if cfg.python_bin == "python" else cfg.python_bin,
+                timeout_seconds=cfg.timeout_seconds,
             )
 
             options = {

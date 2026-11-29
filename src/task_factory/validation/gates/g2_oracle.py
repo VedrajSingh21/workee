@@ -124,7 +124,7 @@ class OracleValidationGate(BaseQualityGate):
                     capture_output=True,
                     text=True,
                     env={**os.environ, "PYTHONPATH": "src"},
-                    timeout=90.0,
+                    timeout=context.timeout_seconds,
                 )
 
                 collected, passed, failed = self._parse_pytest_summary(proc.stdout)
@@ -167,7 +167,7 @@ class OracleValidationGate(BaseQualityGate):
                         capture_output=True,
                         text=True,
                         env={**os.environ, "PYTHONPATH": "src"},
-                        timeout=60.0,
+                        timeout=context.timeout_seconds,
                     )
                     if reg_proc.returncode != 0:
                         end_time_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()

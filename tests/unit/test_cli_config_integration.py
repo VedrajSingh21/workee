@@ -97,6 +97,7 @@ default_repo = "click"
         mock_instance.intake.assert_called_once_with(
             repo_id="click",
             commit_sha="934813e4d421071a1b3db3973c02fe2721359a6e",
+            timeout=180.0,
         )
 
 
@@ -283,6 +284,7 @@ default_repo = "click"
         mock_instance.intake.assert_called_once_with(
             repo_id="click",
             commit_sha="934813e4d421071a1b3db3973c02fe2721359a6e",
+            timeout=180.0,
         )
 
 
@@ -319,6 +321,7 @@ default_repo = "zod"
         mock_instance.intake.assert_called_once_with(
             repo_id="click",
             commit_sha="934813e4d421071a1b3db3973c02fe2721359a6e",
+            timeout=180.0,
         )
 
 
@@ -369,6 +372,7 @@ def test_9_invalid_workspace_intake_tasks_path_values_handled_correctly(tmp_path
 [task_factory]
 workspace_root = "nonexistent_workspace_dir_123"
 tasks_dir = "nonexistent_tasks_dir_123"
+intake_dir = "nonexistent_intake_dir_123"
 """,
         encoding="utf-8",
     )
@@ -382,6 +386,7 @@ tasks_dir = "nonexistent_tasks_dir_123"
     assert "CONFIGURATION INTEGRITY: INVALID" in captured.out
     assert "Tasks directory does not exist" in captured.out
     assert "Workspace directory does not exist" in captured.out
+    assert "Intake directory does not exist" in captured.out
 
 
 def test_10_invalid_timeout_python_executable_repository_id_and_sha_rejected(tmp_path: Path, capsys):
@@ -464,3 +469,155 @@ def test_12_json_output_remains_valid_and_machine_readable(custom_config_file: P
         assert code == 0
         tasks_out = json.loads(capsys.readouterr().out)
         assert isinstance(tasks_out, list)
+
+
+def test_13_configured_timeout_passed_to_intake_and_validation(tmp_path: Path):
+    """13. Configured timeout_seconds passed to intake and validation engine."""
+    custom_tasks = tmp_path / "custom_tasks"
+    custom_tasks.mkdir()
+    cfg_file = tmp_path / "test13.toml"
+    cfg_file.write_text(
+        f"""
+[task_factory]
+workspace_root = "{tmp_path.as_posix()}"
+tasks_dir = "{custom_tasks.as_posix()}"
+timeout_seconds = 75.5
+default_repo = "click"
+""",
+        encoding="utf-8",
+    )
+
+    with patch("task_factory.cli.RepositoryIntakeService") as mock_service_cls:
+        mock_instance = MagicMock()
+        mock_service_cls.return_value = mock_instance
+        mock_res = MagicMock()
+        mock_res.repository.id = "click"
+        mock_res.repository.owner_name = "pallets"
+        mock_res.repository.repo_url = "https://github.com/pallets/click.git"
+        mock_res.commit_sha = "934813e4d421071a1b3db3973c02fe2721359a6e"
+        mock_res.provenance.to_dict.return_value = {}
+        mock_instance.intake.return_value = mock_res
+
+        code = main([
+            "--config-path", cfg_file.as_posix(),
+            "intake",
+            "--commit", "934813e4d421071a1b3db3973c02fe2721359a6e",
+        ])
+        assert code == 0
+        mock_instance.intake.assert_called_once_with(
+            repo_id="click",
+            commit_sha="934813e4d421071a1b3db3973c02fe2721359a6e",
+            timeout=75.5,
+        )
+
+    with patch("task_factory.cli.QualityValidationEngine") as mock_engine_cls, \
+         patch("task_factory.cli.write_validation_report_atomic"):
+        mock_engine = MagicMock()
+        mock_engine_cls.return_value = mock_engine
+        mock_report = MagicMock()
+        mock_report.summary = {"overall_status": "PASS", "failed_tasks_count": 0, "total_tasks_evaluated": 0, "passed_tasks_count": 0}
+        mock_report.report_id = "test-report"
+        mock_report.engine_version = "0.1.0"
+        mock_report.harbor_version = "0.1.0"
+        mock_report.task_results = []
+        mock_engine.validate_all.return_value = mock_report
+
+        code = main([
+            "--config-path", cfg_file.as_posix(),
+            "validate",
+        ])
+        assert code == 0
+        _, kwargs = mock_engine_cls.call_args
+        assert kwargs["timeout_seconds"] == 75.5
+
+
+def test_14_configured_python_bin_passed_to_validation_and_runner(tmp_path: Path):
+    """14. Configured python_bin passed to QualityValidationEngine and FeatureTestRunner."""
+    custom_tasks = tmp_path / "custom_tasks"
+    custom_tasks.mkdir()
+    cfg_file = tmp_path / "test14.toml"
+    cfg_file.write_text(
+        f"""
+[task_factory]
+workspace_root = "{tmp_path.as_posix()}"
+tasks_dir = "{custom_tasks.as_posix()}"
+python_bin = "custom-python-bin"
+default_repo = "click"
+""",
+        encoding="utf-8",
+    )
+
+    with patch("task_factory.cli.QualityValidationEngine") as mock_engine_cls, \
+         patch("task_factory.cli.write_validation_report_atomic"):
+        mock_engine = MagicMock()
+        mock_engine_cls.return_value = mock_engine
+        mock_report = MagicMock()
+        mock_report.summary = {"overall_status": "PASS", "failed_tasks_count": 0, "total_tasks_evaluated": 0, "passed_tasks_count": 0}
+        mock_report.report_id = "test-report"
+        mock_report.engine_version = "0.1.0"
+        mock_report.harbor_version = "0.1.0"
+        mock_report.task_results = []
+        mock_engine.validate_all.return_value = mock_report
+
+        code = main([
+            "--config-path", cfg_file.as_posix(),
+            "validate",
+        ])
+        assert code == 0
+        _, kwargs = mock_engine_cls.call_args
+        assert kwargs["python_bin"] == "custom-python-bin"
+
+
+def test_15_configured_pinned_commit_used_when_commit_omitted(tmp_path: Path):
+    """15. Configured pinned_commits used when --commit is omitted."""
+    custom_intake = tmp_path / "configured_intake"
+    custom_intake.mkdir(parents=True)
+    cfg_file = tmp_path / "test15.toml"
+    cfg_file.write_text(
+        f"""
+[task_factory]
+workspace_root = "{tmp_path.as_posix()}"
+intake_dir = "{custom_intake.as_posix()}"
+default_repo = "click"
+
+[task_factory.pinned_commits]
+click = "934813e4d421071a1b3db3973c02fe2721359a6e"
+""",
+        encoding="utf-8",
+    )
+
+    with patch("task_factory.cli.RepositoryIntakeService") as mock_service_cls:
+        mock_instance = MagicMock()
+        mock_service_cls.return_value = mock_instance
+        mock_res = MagicMock()
+        mock_res.repository.id = "click"
+        mock_res.repository.owner_name = "pallets"
+        mock_res.repository.repo_url = "https://github.com/pallets/click.git"
+        mock_res.commit_sha = "934813e4d421071a1b3db3973c02fe2721359a6e"
+        mock_res.provenance.to_dict.return_value = {}
+        mock_instance.intake.return_value = mock_res
+
+        # Omit --commit completely
+        code = main([
+            "--config-path", cfg_file.as_posix(),
+            "intake",
+        ])
+        assert code == 0
+        mock_instance.intake.assert_called_once_with(
+            repo_id="click",
+            commit_sha="934813e4d421071a1b3db3973c02fe2721359a6e",
+            timeout=180.0,
+        )
+
+        # Explicit --commit overrides configured pinned_commit
+        code2 = main([
+            "--config-path", cfg_file.as_posix(),
+            "intake",
+            "--commit", "1111111111111111111111111111111111111111",
+        ])
+        assert code2 == 0
+        mock_instance.intake.assert_called_with(
+            repo_id="click",
+            commit_sha="1111111111111111111111111111111111111111",
+            timeout=180.0,
+        )

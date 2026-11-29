@@ -58,11 +58,13 @@ class QualityValidationEngine:
         tasks_dir: Optional[Path] = None,
         intake_dir: Optional[Path] = None,
         python_bin: Optional[str] = None,
+        timeout_seconds: Optional[float] = None,
     ):
         self.workspace_root = workspace_root.resolve()
         self.tasks_dir = (tasks_dir or (self.workspace_root / "tasks")).resolve()
         self.intake_dir = (intake_dir or (self.workspace_root / "workspace" / "intake" / "click")).resolve()
         self.python_bin = python_bin or sys.executable
+        self.timeout_seconds = float(timeout_seconds) if timeout_seconds is not None else 180.0
 
         # Registered quality gates in logical execution order
         self.gates: List[BaseQualityGate] = [
@@ -199,6 +201,7 @@ class QualityValidationEngine:
             intake_dir=self.intake_dir,
             workspace_root=self.workspace_root,
             python_bin=self.python_bin,
+            timeout_seconds=self.timeout_seconds,
             all_task_manifests=all_manifests,
             previous_results={},
             options=opts,

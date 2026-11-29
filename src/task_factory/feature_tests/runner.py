@@ -17,10 +17,17 @@ from .models import ExecutionPhase, TaskTestValidationResult, TestSuiteDefinitio
 class FeatureTestRunner:
     """Executes feature test suites in ephemeral git worktrees for G1 NOP and G2 Oracle."""
 
-    def __init__(self, workspace_root: Path, intake_dir: Path):
+    def __init__(
+        self,
+        workspace_root: Path,
+        intake_dir: Path,
+        python_bin: Optional[str] = None,
+        timeout_seconds: Optional[float] = None,
+    ):
         self.workspace_root = workspace_root
         self.intake_dir = intake_dir
-        self.python_bin = sys.executable
+        self.python_bin = python_bin or sys.executable
+        self.timeout_seconds = float(timeout_seconds) if timeout_seconds is not None else 60.0
 
     def run_validation(
         self,
@@ -63,7 +70,7 @@ class FeatureTestRunner:
                     capture_output=True,
                     text=True,
                     env={**os.environ, "PYTHONPATH": "src"},
-                    timeout=60.0,
+                    timeout=self.timeout_seconds,
                 )
 
                 collected, passed, failed = self._parse_pytest_summary(proc.stdout)
@@ -145,7 +152,7 @@ class FeatureTestRunner:
                     capture_output=True,
                     text=True,
                     env={**os.environ, "PYTHONPATH": "src"},
-                    timeout=60.0,
+                    timeout=self.timeout_seconds,
                 )
 
                 collected, passed, failed = self._parse_pytest_summary(proc.stdout)

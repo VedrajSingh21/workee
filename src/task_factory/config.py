@@ -306,6 +306,10 @@ def validate_configuration(
         if not cfg.workspace_root.is_dir():
             errors.append(f"Workspace directory does not exist or is not a directory: {cfg.workspace_root}")
 
+        # Check intake directory exists or is valid
+        if not cfg.intake_dir.is_dir():
+            errors.append(f"Intake directory does not exist or is not a directory: {cfg.intake_dir}")
+
         # Check Python executable
         if not shutil.which(cfg.python_bin) and not Path(cfg.python_bin).is_file():
             errors.append(f"Configured Python executable '{cfg.python_bin}' was not found on PATH or as an executable file.")

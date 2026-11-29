@@ -23,6 +23,7 @@ class TaskValidationContext:
     intake_dir: Path
     workspace_root: Path
     python_bin: str
+    timeout_seconds: float = 180.0
     all_task_manifests: List[TaskPackageManifest] = field(default_factory=list)
     previous_results: Dict[str, GateResult] = field(default_factory=dict)
     options: Dict[str, Any] = field(default_factory=dict)

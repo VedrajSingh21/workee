@@ -46,11 +46,12 @@ def mock_intake_result():
     )
 
 
-def test_cli_missing_arguments():
-    """Missing required arguments exit with nonzero code."""
-    with pytest.raises(SystemExit) as exc_info:
-        main(["intake"])
-    assert exc_info.value.code == 2
+def test_cli_missing_arguments(capsys):
+    """Missing commit for unpinned repo exits with nonzero code."""
+    exit_code = main(["intake", "--repo", "zod"])
+    assert exit_code == 1
+    captured = capsys.readouterr()
+    assert "No commit specified and no pinned commit found" in captured.err
 
 
 @patch("task_factory.cli.RepositoryIntakeService.intake")
@@ -254,11 +255,12 @@ def test_cli_discover_invalid_commit_error(capsys):
     assert "ERROR: Commit SHA must be exactly 40 hexadecimal characters" in captured.err
 
 
-def test_cli_generate_specs_missing_arguments():
-    """Missing required arguments for generate-specs exits with code 2."""
-    with pytest.raises(SystemExit) as exc_info:
-        main(["generate-specs"])
-    assert exc_info.value.code == 2
+def test_cli_generate_specs_missing_arguments(capsys):
+    """Missing commit for unpinned repo in generate-specs exits with code 1."""
+    exit_code = main(["generate-specs", "--repo", "zod"])
+    assert exit_code == 1
+    captured = capsys.readouterr()
+    assert "No commit specified and no pinned commit found" in captured.err
 
 
 def test_cli_generate_specs_unsupported_repo_error(capsys):
@@ -331,11 +333,10 @@ def test_cli_generate_specs_json_flag(mock_generate, mock_write, capsys):
     assert '"repository_id": "click"' in captured.out
 
 
-def test_cli_generate_solutions_missing_arguments():
-    """Missing required arguments for generate-solutions exits with code 2."""
-    with pytest.raises(SystemExit) as exc_info:
-        main(["generate-solutions"])
-    assert exc_info.value.code == 2
+def test_cli_generate_solutions_missing_arguments(capsys):
+    """Missing commit for unpinned repo in generate-solutions exits with code 1."""
+    exit_code = main(["generate-solutions", "--repo", "zod"])
+    assert exit_code == 1
 
 
 def test_cli_generate_solutions_unsupported_repo_error(capsys):

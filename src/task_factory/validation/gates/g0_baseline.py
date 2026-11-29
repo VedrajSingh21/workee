@@ -151,7 +151,7 @@ class BaselineIntegrityGate(BaseQualityGate):
             capture_output=True,
             text=True,
             env=env,
-            timeout=180.0,
+            timeout=context.timeout_seconds,
         )
         if proc.returncode != 0:
             end_time_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
