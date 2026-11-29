@@ -87,6 +87,9 @@ class ClickSolutionAdapter:
         self, base_text: str
     ) -> tuple[str, list[str], list[str], list[str]]:
         """Builds minimal patch for declarative dependent options (requires)."""
+        target_import_dep = "from .exceptions import UsageError\n"
+        replacement_import_dep = "from .exceptions import BadOptionUsage\nfrom .exceptions import UsageError\n"
+
         target_epilog = "    def format_epilog(self, ctx: Context, formatter: HelpFormatter) -> None:\n"
 
         validate_dep_code = """\
@@ -94,12 +97,6 @@ class ClickSolutionAdapter:
         \"\"\"Validate that declared option prerequisites are satisfied.\"\"\"
         if ctx.resilient_parsing:
             return
-
-        present_sources = {
-            ParameterSource.COMMANDLINE,
-            ParameterSource.ENVIRONMENT,
-            ParameterSource.PROMPT,
-        }
 
         params = self.get_params(ctx)
         flag_map: t.Dict[str, Option] = {}
@@ -114,14 +111,12 @@ class ClickSolutionAdapter:
                 for flag in p.secondary_opts:
                     flag_map[flag] = p
 
+        # Check prerequisite existence unconditionally
         for p in params:
             if not isinstance(p, Option) or not p.requires:
                 continue
 
-            source = ctx.get_parameter_source(p.name)  # type: ignore
-            if source not in present_sources:
-                continue
-
+            opt_label = p.opts[-1] if p.opts else p.name
             for target in p.requires:
                 partner: t.Optional[Option] = None
                 if target.startswith("-"):
@@ -135,11 +130,39 @@ class ClickSolutionAdapter:
                     elif target in flag_map:
                         partner = flag_map[target]
 
-                opt_label = p.opts[-1] if p.opts else p.name
                 if partner is None:
                     raise ValueError(
                         f"Option '{opt_label}' declared prerequisite '{target}' which does not exist on command '{self.name}'."
                     )
+
+        present_sources = {
+            ParameterSource.COMMANDLINE,
+            ParameterSource.ENVIRONMENT,
+            ParameterSource.PROMPT,
+        }
+
+        # Check partner presence when triggering option is provided
+        for p in params:
+            if not isinstance(p, Option) or not p.requires:
+                continue
+
+            source = ctx.get_parameter_source(p.name)  # type: ignore
+            if source not in present_sources:
+                continue
+
+            opt_label = p.opts[-1] if p.opts else p.name
+            for target in p.requires:
+                partner: t.Optional[Option] = None
+                if target.startswith("-"):
+                    if target in flag_map:
+                        partner = flag_map[target]
+                    elif target in name_map and isinstance(name_map[target], Option):
+                        partner = t.cast(Option, name_map[target])
+                else:
+                    if target in name_map and isinstance(name_map[target], Option):
+                        partner = t.cast(Option, name_map[target])
+                    elif target in flag_map:
+                        partner = flag_map[target]
 
                 partner_source = ctx.get_parameter_source(partner.name)  # type: ignore
                 if partner_source not in present_sources:
@@ -216,7 +239,8 @@ class ClickSolutionAdapter:
         if __debug__:
 """
 
-        mod_text = base_text.replace(target_epilog, validate_dep_code, 1)
+        mod_text = base_text.replace(target_import_dep, replacement_import_dep, 1)
+        mod_text = mod_text.replace(target_epilog, validate_dep_code, 1)
         mod_text = mod_text.replace(target_command_parse, replacement_command_parse, 1)
         mod_text = mod_text.replace(target_option_init, replacement_option_init, 1)
         mod_text = mod_text.replace(target_option_assign, replacement_option_assign, 1)
@@ -233,9 +257,6 @@ class ClickSolutionAdapter:
         self, base_text: str
     ) -> tuple[str, list[str], list[str], list[str]]:
         """Builds minimal patch for Parameter deprecation lifecycle."""
-        target_import = "import typing as t\n"
-        replacement_import = "import typing as t\nimport warnings\n"
-
         target_param_init = """\
         envvar: t.Optional[t.Union[str, t.Sequence[str]]] = None,
         shell_complete: t.Optional[
@@ -293,6 +314,7 @@ class ClickSolutionAdapter:
                 ParameterSource.ENVIRONMENT,
                 ParameterSource.PROMPT,
             ):
+                import warnings
                 if isinstance(self.deprecated, str):
                     message = self.deprecated
                 else:
@@ -332,8 +354,6 @@ class ClickSolutionAdapter:
             param_decls,
             type=type,
             multiple=multiple,
-            help=help,
-            hidden=hidden,
             deprecated=deprecated,
             **attrs,
         )
@@ -359,8 +379,7 @@ class ClickSolutionAdapter:
         if extra:
 """
 
-        mod_text = base_text.replace(target_import, replacement_import, 1)
-        mod_text = mod_text.replace(target_param_init, replacement_param_init, 1)
+        mod_text = base_text.replace(target_param_init, replacement_param_init, 1)
         mod_text = mod_text.replace(target_param_assign, replacement_param_assign, 1)
         mod_text = mod_text.replace(target_param_parse, replacement_param_parse, 1)
         mod_text = mod_text.replace(target_opt_init_p2, replacement_opt_init_p2, 1)
@@ -379,9 +398,6 @@ class ClickSolutionAdapter:
         self, base_text: str
     ) -> tuple[str, list[str], list[str], list[str]]:
         """Builds minimal patch for fuzzy subcommand suggestions."""
-        target_import_p3 = "import enum\n"
-        replacement_import_p3 = "import enum\nimport difflib\n"
-
         target_fuzzy = """\
         if cmd is None and not ctx.resilient_parsing:
             if split_opt(cmd_name)[0]:
@@ -394,7 +410,12 @@ class ClickSolutionAdapter:
         if cmd is None and not ctx.resilient_parsing:
             if split_opt(cmd_name)[0]:
                 self.parse_args(ctx, ctx.args)
-            registered = sorted(self.list_commands(ctx))
+            import difflib
+            registered = []
+            for sub_name in sorted(self.list_commands(ctx)):
+                sub_cmd = self.get_command(ctx, sub_name)
+                if sub_cmd is not None and not sub_cmd.hidden:
+                    registered.append(sub_name)
             matches = difflib.get_close_matches(original_cmd_name, registered, n=3, cutoff=0.6)
             if matches:
                 if len(matches) == 1:
@@ -410,8 +431,7 @@ class ClickSolutionAdapter:
         return cmd_name if cmd else None, cmd, args[1:]
 """
 
-        mod_text = base_text.replace(target_import_p3, replacement_import_p3, 1)
-        mod_text = mod_text.replace(target_fuzzy, replacement_fuzzy, 1)
+        mod_text = base_text.replace(target_fuzzy, replacement_fuzzy, 1)
 
         patch = self._make_unified_diff(base_text, mod_text)
         modified_files = ["src/click/core.py"]
