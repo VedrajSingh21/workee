@@ -23,7 +23,6 @@ def test_cli_validate_success(tmp_path: Path, capsys):
         "validate",
         "--task", "click_deprecation_metadata",
         "--fast-baseline",
-        "--skip-baseline-regression",
         "--output", str(out_file),
     ])
     assert code == 0
@@ -38,7 +37,6 @@ def test_cli_validate_json_flag(tmp_path: Path, capsys):
         "validate",
         "--task", "click_deprecation_metadata",
         "--fast-baseline",
-        "--skip-baseline-regression",
         "--output", str(out_file),
         "--json",
     ])

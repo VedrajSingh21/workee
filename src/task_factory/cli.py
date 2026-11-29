@@ -311,6 +311,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="Skip baseline regression test execution in G0/G2",
     )
     validate_parser.add_argument(
+        "--enable-mutation-testing",
+        action="store_true",
+        help="Enable mutation testing gate G3 (must fail if no mutation engine is present)",
+    )
+    validate_parser.add_argument(
+        "--enable-blind-solver",
+        action="store_true",
+        help="Enable blind solver validation gate G4 (must fail if no solver is configured)",
+    )
+    validate_parser.add_argument(
         "--overwrite",
         action="store_true",
         help="Allow overwriting existing validation report",
@@ -807,6 +817,8 @@ def main(argv: list[str] | None = None) -> int:
             options = {
                 "fast_baseline": args.fast_baseline,
                 "skip_baseline_regression": args.skip_baseline_regression,
+                "enable_mutation_testing": args.enable_mutation_testing,
+                "enable_blind_solver": args.enable_blind_solver,
             }
 
             report = engine.validate_all(task_filter=args.task, options=options)

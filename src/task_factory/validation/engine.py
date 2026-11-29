@@ -5,7 +5,9 @@ Coordinates quality gates, task manifest generation, and deterministic evidence 
 
 from __future__ import annotations
 
+import ast
 import datetime
+import hashlib
 import os
 import platform
 import re
@@ -131,15 +133,38 @@ class QualityValidationEngine:
         patch_file = task_dir / "solution" / "implementation.patch"
         patch_hash = compute_file_sha256(patch_file) if patch_file.is_file() else ""
 
-        # Test hash and test count
+        # Test hash, per-file test counts, and total test count
         tests_dir = task_dir / "tests"
-        test_files = list(tests_dir.glob("test_*.py"))
+        test_files = sorted(list(tests_dir.glob("test_*.py")))
         test_hash = ""
         test_count = 0
+        per_file_test_counts: Dict[str, int] = {}
+
         if test_files:
-            test_hash = compute_file_sha256(test_files[0])
-            test_content = test_files[0].read_text(encoding="utf-8")
-            test_count = len([line for line in test_content.splitlines() if line.strip().startswith("def test_")])
+            # Composite test hash across all test files
+            hasher = hashlib.sha256()
+            for tf in test_files:
+                tf_bytes = tf.read_bytes()
+                hasher.update(tf.name.encode("utf-8"))
+                hasher.update(tf_bytes)
+                
+                # Count top-level test functions using AST
+                file_test_count = 0
+                try:
+                    tree = ast.parse(tf_bytes.decode("utf-8", errors="replace"), filename=str(tf))
+                    for node in tree.body:
+                        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                            if node.name.startswith("test_"):
+                                file_test_count += 1
+                except Exception:
+                    # Fallback to regex if AST parse fails
+                    content = tf_bytes.decode("utf-8", errors="replace")
+                    file_test_count = len([line for line in content.splitlines() if line.strip().startswith("def test_")])
+
+                per_file_test_counts[tf.name] = file_test_count
+                test_count += file_test_count
+
+            test_hash = hasher.hexdigest()
 
         # Instruction word count
         inst_file = task_dir / "instruction.md"
@@ -156,6 +181,7 @@ class QualityValidationEngine:
             test_hash=test_hash,
             instruction_word_count=word_count,
             test_count=test_count,
+            per_file_test_counts=per_file_test_counts,
         )
 
     def validate_task(
@@ -184,6 +210,7 @@ class QualityValidationEngine:
         blocked_gates: List[str] = []
         skipped_gates: List[str] = []
 
+        mandatory_gates = [g.gate_id for g in self.gates if g.is_mandatory]
         for gate in self.gates:
             res = gate.execute(context)
             gate_results[gate.gate_id] = res
@@ -201,9 +228,15 @@ class QualityValidationEngine:
                     failed_mandatory.append(gate.gate_id)
             elif res.state == GateState.SKIPPED:
                 skipped_gates.append(gate.gate_id)
+                if gate.is_mandatory:
+                    failed_mandatory.append(gate.gate_id)
+            elif res.state == GateState.NOT_RUN:
+                if gate.is_mandatory:
+                    failed_mandatory.append(gate.gate_id)
 
-        # Overall task state
-        overall_state = GateState.PASS if len(failed_mandatory) == 0 else GateState.FAIL
+        # Overall task state: PASS if and only if EVERY mandatory gate is PASS
+        all_mandatory_passed = all(gid in passed_mandatory for gid in mandatory_gates)
+        overall_state = GateState.PASS if all_mandatory_passed and len(failed_mandatory) == 0 else GateState.FAIL
 
         return TaskValidationResult(
             task_manifest=manifest,

@@ -1,6 +1,7 @@
 """
 G0 — Baseline Integrity Gate (Mandatory).
 Verifies repository provenance, immutable commit matching, and baseline test suite integrity.
+Enforces mandatory baseline regression testing; skipping regression prevents overall PASS.
 """
 
 from __future__ import annotations
@@ -99,9 +100,7 @@ class BaselineIntegrityGate(BaseQualityGate):
                 failure_message=f"Intake checkout working tree is dirty: {context.intake_dir}",
             )
 
-        # 4. Optional / configurable baseline regression execution
-        skip_regression = context.options.get("skip_baseline_regression", False)
-        regression_cmd = "pytest tests/test_basic.py" if context.options.get("fast_baseline", False) else "pytest tests -W ignore::DeprecationWarning"
+        # 4. Mandatory baseline regression execution
         metrics: Dict[str, Any] = {
             "python_version": platform.python_version(),
             "platform": platform.platform(),
@@ -109,59 +108,82 @@ class BaselineIntegrityGate(BaseQualityGate):
             "base_commit": self.PINNED_CLICK_BASELINE,
         }
 
-        if not skip_regression:
-            test_target = "tests/test_basic.py" if context.options.get("fast_baseline", False) else "tests"
-            cmd = [
-                context.python_bin,
-                "-m",
-                "pytest",
-                test_target,
-                "-W",
-                "ignore::DeprecationWarning",
-            ]
-            env = {**os.environ, "PYTHONPATH": "src"}
-            proc = subprocess.run(
-                cmd,
-                cwd=context.intake_dir,
-                capture_output=True,
-                text=True,
-                env=env,
-                timeout=120.0,
-            )
-            if proc.returncode != 0:
-                end_time_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
-                return GateResult(
-                    gate_id=self.gate_id,
-                    gate_name=self.gate_name,
-                    state=GateState.FAIL,
-                    is_mandatory=self.is_mandatory,
-                    execution_command=f"PYTHONPATH=src {' '.join(cmd)}",
-                    start_time_utc=start_time_utc,
-                    end_time_utc=end_time_utc,
-                    duration_seconds=time.monotonic() - start_ts,
-                    exit_code=proc.returncode,
-                    failure_classification=FailureClassification.REGRESSION_FAILURE,
-                    failure_message="Baseline regression suite failed on clean checkout.",
-                    stdout_summary=proc.stdout[-500:] if proc.stdout else "",
-                    stderr_summary=proc.stderr[-500:] if proc.stderr else "",
-                    metrics=metrics,
-                )
-            metrics["baseline_test_status"] = "PASSED"
-        else:
+        # Check if user attempted to skip mandatory regression
+        skip_regression = context.options.get("skip_baseline_regression", False)
+        if skip_regression:
+            end_time_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
             metrics["baseline_test_status"] = "SKIPPED_BY_OPTION"
+            return GateResult(
+                gate_id=self.gate_id,
+                gate_name=self.gate_name,
+                state=GateState.SKIPPED,
+                is_mandatory=self.is_mandatory,
+                execution_command="pytest tests [SKIPPED]",
+                start_time_utc=start_time_utc,
+                end_time_utc=end_time_utc,
+                duration_seconds=time.monotonic() - start_ts,
+                failure_classification=FailureClassification.REGRESSION_FAILURE,
+                failure_message=(
+                    "Mandatory baseline regression check was skipped via diagnostic option. "
+                    "A skipped mandatory gate cannot receive overall PASS."
+                ),
+                metrics=metrics,
+                stdout_summary="G0 Baseline Integrity marked SKIPPED (mandatory regression verification bypassed).",
+            )
 
+        is_fast_baseline = context.options.get("fast_baseline", False)
+        test_target = "tests/test_basic.py" if is_fast_baseline else "tests"
+        metrics["baseline_mode"] = "DIAGNOSTIC_FAST_SUBSET" if is_fast_baseline else "FULL_BASELINE_REGRESSION"
+
+        cmd = [
+            context.python_bin,
+            "-m",
+            "pytest",
+            test_target,
+            "-W",
+            "ignore::DeprecationWarning",
+        ]
+        env = {**os.environ, "PYTHONPATH": "src"}
+        proc = subprocess.run(
+            cmd,
+            cwd=context.intake_dir,
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=180.0,
+        )
+        if proc.returncode != 0:
+            end_time_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            return GateResult(
+                gate_id=self.gate_id,
+                gate_name=self.gate_name,
+                state=GateState.FAIL,
+                is_mandatory=self.is_mandatory,
+                execution_command=f"PYTHONPATH=src {' '.join(cmd)}",
+                start_time_utc=start_time_utc,
+                end_time_utc=end_time_utc,
+                duration_seconds=time.monotonic() - start_ts,
+                exit_code=proc.returncode,
+                failure_classification=FailureClassification.REGRESSION_FAILURE,
+                failure_message="Baseline regression suite failed on clean checkout.",
+                stdout_summary=proc.stdout[-500:] if proc.stdout else "",
+                stderr_summary=proc.stderr[-500:] if proc.stderr else "",
+                metrics=metrics,
+            )
+
+        metrics["baseline_test_status"] = "PASSED"
         end_time_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
         return GateResult(
             gate_id=self.gate_id,
             gate_name=self.gate_name,
             state=GateState.PASS,
             is_mandatory=self.is_mandatory,
-            execution_command=f"Baseline verification on {self.PINNED_CLICK_BASELINE}",
+            execution_command=f"PYTHONPATH=src {' '.join(cmd)}",
             start_time_utc=start_time_utc,
             end_time_utc=end_time_utc,
             duration_seconds=time.monotonic() - start_ts,
             exit_code=0,
             failure_classification=FailureClassification.NONE,
             metrics=metrics,
-            stdout_summary="Baseline integrity verified: commit immutable, working tree clean, tests healthy.",
+            stdout_summary=f"Baseline integrity verified ({metrics['baseline_mode']}): commit immutable, working tree clean, tests healthy.",
         )

@@ -52,7 +52,7 @@ class OracleValidationGate(BaseQualityGate):
             )
 
         tests_dir = task_dir / "tests"
-        test_files = list(tests_dir.glob("test_*.py"))
+        test_files = sorted(tests_dir.glob("test_*.py"))
         if not test_files:
             end_time_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
             return GateResult(
@@ -67,9 +67,6 @@ class OracleValidationGate(BaseQualityGate):
                 failure_classification=FailureClassification.INFRASTRUCTURE_ERROR,
                 failure_message=f"No test files found in {tests_dir}",
             )
-
-        test_file = test_files[0]
-        test_content = test_file.read_text(encoding="utf-8")
 
         # Isolated worktree execution
         with tempfile.TemporaryDirectory() as td:
@@ -105,16 +102,18 @@ class OracleValidationGate(BaseQualityGate):
                         stderr_summary=patch_proc.stderr,
                     )
 
-                # 2. Write feature test suite into worktree
-                target_test = wt_path / "tests" / test_file.name
-                target_test.write_text(test_content, encoding="utf-8")
+                # 2. Write all feature test files into worktree
+                for tf in test_files:
+                    target_test = wt_path / "tests" / tf.name
+                    target_test.write_text(tf.read_text(encoding="utf-8"), encoding="utf-8")
 
-                # 3. Execute feature tests
+                # 3. Execute all feature tests
+                test_targets = [f"tests/{tf.name}" for tf in test_files]
                 cmd = [
                     context.python_bin,
                     "-m",
                     "pytest",
-                    f"tests/{test_file.name}",
+                    *test_targets,
                     "-v",
                     "-W",
                     "ignore::DeprecationWarning",
@@ -201,12 +200,13 @@ class OracleValidationGate(BaseQualityGate):
                 metrics.update(harbor_evidence)
 
                 end_time_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
+                test_names_str = " ".join(tf.name for tf in test_files)
                 return GateResult(
                     gate_id=self.gate_id,
                     gate_name=self.gate_name,
                     state=GateState.PASS,
                     is_mandatory=self.is_mandatory,
-                    execution_command=f"git apply && pytest {test_file.name}",
+                    execution_command=f"git apply && pytest {test_names_str}",
                     start_time_utc=start_time_utc,
                     end_time_utc=end_time_utc,
                     duration_seconds=time.monotonic() - start_ts,

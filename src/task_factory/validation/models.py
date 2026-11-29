@@ -116,13 +116,26 @@ class TaskPackageManifest:
     test_hash: str
     instruction_word_count: int
     test_count: int
+    per_file_test_counts: Dict[str, int] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> TaskPackageManifest:
-        return cls(**data)
+        return cls(
+            task_id=data["task_id"],
+            task_dir=data["task_dir"],
+            task_name=data["task_name"],
+            schema_version=data["schema_version"],
+            base_commit=data["base_commit"],
+            package_hash=data["package_hash"],
+            patch_hash=data["patch_hash"],
+            test_hash=data["test_hash"],
+            instruction_word_count=int(data["instruction_word_count"]),
+            test_count=int(data["test_count"]),
+            per_file_test_counts=data.get("per_file_test_counts", {}),
+        )
 
 
 @dataclass

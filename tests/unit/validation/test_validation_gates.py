@@ -157,7 +157,31 @@ def test_g3_mutation_testing_not_run_by_default(tmp_path: Path):
     assert res.is_mandatory is False
 
 
-def test_g3_mutation_testing_pass_when_enabled(tmp_path: Path):
+def test_g0_baseline_skipped_regression_fails_gate(tmp_path: Path):
+    manifest = _make_dummy_manifest()
+    intake_dir = Path("workspace/intake/click")
+    if not intake_dir.is_dir():
+        # Fallback dummy dir if not present
+        intake_dir = tmp_path / "intake"
+        intake_dir.mkdir(parents=True)
+    ctx = TaskValidationContext(
+        task_dir=tmp_path / "task",
+        task_manifest=manifest,
+        intake_dir=intake_dir,
+        workspace_root=tmp_path,
+        python_bin="python",
+        options={"skip_baseline_regression": True},
+    )
+    gate = BaselineIntegrityGate()
+    # Mocking verify_pinned_baseline on gate to pass commit check
+    gate.verify_pinned_baseline = lambda d, c: (True, c)
+    res = gate.run_gate(ctx)
+    assert res.state == GateState.SKIPPED
+    assert res.failure_classification == FailureClassification.REGRESSION_FAILURE
+    assert "cannot receive overall PASS" in res.failure_message
+
+
+def test_g3_mutation_testing_blocked_when_enabled_without_engine(tmp_path: Path):
     manifest = _make_dummy_manifest()
     ctx = TaskValidationContext(
         task_dir=tmp_path / "task",
@@ -169,7 +193,26 @@ def test_g3_mutation_testing_pass_when_enabled(tmp_path: Path):
     )
     gate = MutationTestingGate()
     res = gate.run_gate(ctx)
-    assert res.state == GateState.PASS
+    assert res.state == GateState.BLOCKED
+    assert res.failure_classification == FailureClassification.INFRASTRUCTURE_ERROR
+    assert "Synthetic or simulated PASS is prohibited" in res.failure_message
+
+
+def test_g4_blind_solver_blocked_when_enabled_without_solver(tmp_path: Path):
+    manifest = _make_dummy_manifest()
+    ctx = TaskValidationContext(
+        task_dir=tmp_path / "task",
+        task_manifest=manifest,
+        intake_dir=tmp_path / "intake",
+        workspace_root=tmp_path,
+        python_bin="python",
+        options={"enable_blind_solver": True},
+    )
+    gate = BlindSolverValidationGate()
+    res = gate.run_gate(ctx)
+    assert res.state == GateState.BLOCKED
+    assert res.failure_classification == FailureClassification.INFRASTRUCTURE_ERROR
+    assert "Synthetic or simulated PASS is prohibited" in res.failure_message
 
 
 def test_g4_blind_solver_not_run_by_default(tmp_path: Path):
