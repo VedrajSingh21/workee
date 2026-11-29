@@ -165,7 +165,7 @@ def test_6_confirmation_required_cancelled(test_config):
         assert len(tool_msgs) == 1
         data = json.loads(tool_msgs[0].content)
         assert data["success"] is False
-        assert "cancelled" in data["summary"]
+        assert "rejected" in data["summary"] or "cancelled" in data["summary"]
 
 
 def test_7_explain_failure_when_no_report(test_config):
@@ -213,3 +213,137 @@ def test_10_backward_compatibility_intake_unchanged(capsys):
     assert exit_code == 0
     captured = capsys.readouterr()
     assert "TASK FACTORY CONFIGURATION" in captured.out
+
+
+def test_11_gemini_tool_declaration_conversion():
+    """ToolDefinition converts accurately into Gemini-compatible function declaration."""
+    from task_factory.agent import convert_tool_definition_to_gemini_declaration
+
+    tool = ToolDefinition(
+        name="test_tool",
+        description="A test tool description",
+        parameters_schema={
+            "type": "object",
+            "properties": {"repo_id": {"type": "string"}},
+            "required": ["repo_id"],
+        },
+    )
+    decl = convert_tool_definition_to_gemini_declaration(tool)
+    assert decl["name"] == "test_tool"
+    assert decl["description"] == "A test tool description"
+    assert decl["parameters"]["type"] == "object"
+    assert "repo_id" in decl["parameters"]["properties"]
+
+
+def test_12_parse_gemini_function_calls_direct_attribute():
+    """parse_gemini_function_calls parses response.function_calls attribute cleanly."""
+    from task_factory.agent import parse_gemini_function_calls
+
+    mock_resp = MagicMock()
+    call1 = MagicMock()
+    call1.name = "inspect_repo"
+    call1.args = {"repo_id": "click"}
+    call1.id = "call_123"
+
+    call2 = MagicMock()
+    call2.name = "list_tasks"
+    call2.args = {}
+    call2.id = "call_456"
+
+    mock_resp.function_calls = [call1, call2]
+
+    tool_calls = parse_gemini_function_calls(mock_resp)
+    assert len(tool_calls) == 2
+    assert tool_calls[0].call_id == "call_123"
+    assert tool_calls[0].action_name == "inspect_repo"
+    assert tool_calls[0].arguments == {"repo_id": "click"}
+    assert tool_calls[1].call_id == "call_456"
+    assert tool_calls[1].action_name == "list_tasks"
+
+
+def test_13_parse_gemini_function_calls_candidate_parts():
+    """parse_gemini_function_calls parses candidate parts when function_calls is absent."""
+    from task_factory.agent import parse_gemini_function_calls
+
+    mock_resp = MagicMock()
+    mock_resp.function_calls = None
+
+    part = MagicMock()
+    part.function_call.name = "discover_features"
+    part.function_call.args = {"repo_id": "click"}
+    part.function_call.id = "cand_call_1"
+
+    cand = MagicMock()
+    cand.content.parts = [part]
+    mock_resp.candidates = [cand]
+
+    tool_calls = parse_gemini_function_calls(mock_resp)
+    assert len(tool_calls) == 1
+    assert tool_calls[0].call_id == "cand_call_1"
+    assert tool_calls[0].action_name == "discover_features"
+    assert tool_calls[0].arguments == {"repo_id": "click"}
+
+
+def test_14_non_interactive_mutation_rejection(test_config):
+    """Non-interactive mode safely rejects confirmation-required actions without executing."""
+    provider = MockProvider(
+        scripted_responses=[
+            ProviderResponse(
+                content="Generating specs",
+                tool_calls=[ToolCall(call_id="call_spec", action_name="generate_specs", arguments={"repo_id": "click"})],
+            ),
+            ProviderResponse(content="Operation was rejected because confirmation was missing."),
+        ]
+    )
+    registry = ActionRegistry(config=test_config)
+
+    with patch.object(registry, "execute_action") as mock_exec:
+        session = AgentSession(provider=provider, registry=registry)
+        # Pass confirm_callback=None (as in non-interactive single-prompt execution)
+        reply = session.send_user_message("Generate specs", confirm_callback=None)
+
+        assert reply == "Operation was rejected because confirmation was missing."
+        mock_exec.assert_not_called()
+
+        tool_msgs = [m for m in session.messages if m.role == "tool"]
+        assert len(tool_msgs) == 1
+        data = json.loads(tool_msgs[0].content)
+        assert data["success"] is False
+        assert "no interactive confirmation mechanism is available" in data["summary"]
+
+
+def test_15_schema_validation_unknown_action(test_config):
+    """ActionRegistry rejects unknown action names with structured error."""
+    registry = ActionRegistry(config=test_config)
+    res = registry.execute_action("arbitrary_unknown_shell_cmd", {})
+    assert res.success is False
+    assert "Unknown action" in res.summary
+    assert "not registered" in res.error
+
+
+def test_16_schema_validation_missing_required_arg(test_config):
+    """ActionRegistry rejects missing required schema arguments."""
+    registry = ActionRegistry(config=test_config)
+    # inspect_repo requires 'repo_id'
+    res = registry.execute_action("inspect_repo", {})
+    assert res.success is False
+    assert "Missing required argument: 'repo_id'" in res.error
+
+
+def test_17_schema_validation_unexpected_arg(test_config):
+    """ActionRegistry rejects unexpected arguments not defined in schema."""
+    registry = ActionRegistry(config=test_config)
+    res = registry.execute_action("inspect_repo", {"repo_id": "click", "malicious_override": "rm -rf /"})
+    assert res.success is False
+    assert "Unexpected argument(s)" in res.error
+    assert "malicious_override" in res.error
+
+
+def test_18_schema_validation_invalid_type(test_config):
+    """ActionRegistry rejects invalid argument types."""
+    registry = ActionRegistry(config=test_config)
+    # validate_tasks fast_baseline expects boolean
+    res = registry.execute_action("validate_tasks", {"fast_baseline": "not_a_boolean"})
+    assert res.success is False
+    assert "must be a boolean" in res.error
+

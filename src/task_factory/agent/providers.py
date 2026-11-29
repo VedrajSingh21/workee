@@ -165,8 +165,67 @@ class MockProvider(BaseLanguageModelProvider):
         )
 
 
+def convert_tool_definition_to_gemini_declaration(tool_def: ToolDefinition) -> Dict[str, Any]:
+    """
+    Converts a ToolDefinition to a canonical Gemini-compatible FunctionDeclaration mapping.
+    Compatible with both google-genai and google.generativeai function call specifications.
+    """
+    # Gemini function declarations expect: name, description, parameters schema
+    return {
+        "name": tool_def.name,
+        "description": tool_def.description,
+        "parameters": tool_def.parameters_schema,
+    }
+
+
+def parse_gemini_function_calls(response_obj: Any) -> List[ToolCall]:
+    """
+    Extracts structured ToolCall instances from a Gemini API response.
+    Handles response.function_calls, candidate parts, and dict responses cleanly.
+    """
+    tool_calls: List[ToolCall] = []
+
+    # 1. Direct function_calls attribute (e.g. google.genai response.function_calls)
+    calls = getattr(response_obj, "function_calls", None)
+    if calls:
+        for idx, call in enumerate(calls):
+            name = getattr(call, "name", None) or (call.get("name") if isinstance(call, dict) else "")
+            args = getattr(call, "args", None) or (call.get("args") if isinstance(call, dict) else {})
+            call_id = getattr(call, "id", None) or getattr(call, "call_id", None) or f"call_{name}_{idx}"
+            if isinstance(args, str):
+                try:
+                    args = json.loads(args)
+                except Exception:
+                    args = {}
+            tool_calls.append(ToolCall(call_id=str(call_id), action_name=str(name), arguments=dict(args or {})))
+        return tool_calls
+
+    # 2. Inspect candidates and parts (google.generativeai or raw response)
+    candidates = getattr(response_obj, "candidates", None) or []
+    for cand_idx, cand in enumerate(candidates):
+        content = getattr(cand, "content", None)
+        parts = getattr(content, "parts", None) or []
+        for part_idx, part in enumerate(parts):
+            fn_call = getattr(part, "function_call", None)
+            if fn_call:
+                name = getattr(fn_call, "name", "")
+                args = getattr(fn_call, "args", {})
+                call_id = getattr(fn_call, "id", None) or f"call_{name}_{cand_idx}_{part_idx}"
+                if isinstance(args, str):
+                    try:
+                        args = json.loads(args)
+                    except Exception:
+                        args = {}
+                tool_calls.append(ToolCall(call_id=str(call_id), action_name=str(name), arguments=dict(args or {})))
+
+    return tool_calls
+
+
 class GeminiProvider(BaseLanguageModelProvider):
-    """Google Gemini model provider using google-genai or google.generativeai SDK."""
+    """
+    Google Gemini model provider with structured tool / function calling support.
+    Interacts via Google GenAI SDK (google.genai or google.generativeai).
+    """
 
     def __init__(self, api_key: Optional[str] = None, model_name: str = "gemini-2.5-flash"):
         self.api_key = api_key or os.environ.get("GEMINI_API_KEY")
@@ -182,22 +241,58 @@ class GeminiProvider(BaseLanguageModelProvider):
         available_tools: List[ToolDefinition],
         temperature: float = 0.0,
     ) -> ProviderResponse:
+        # Build tool declarations
+        declarations = [convert_tool_definition_to_gemini_declaration(t) for t in available_tools]
+
         try:
+            # 1. Try google.genai (Current GenAI SDK)
             from google import genai
+            from google.genai import types
+
             client = genai.Client(api_key=self.api_key)
-            # Format prompts and call API if needed
+
+            # Build config with function declarations and disabled automatic function calling
+            config = types.GenerateContentConfig(
+                temperature=temperature,
+                tools=[types.Tool(function_declarations=declarations)] if declarations else None,
+                automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True) if declarations else None,
+            )
+
+            # Build contents
+            contents = [m.content for m in messages if m.role in ("user", "assistant")]
             resp = client.models.generate_content(
                 model=self.model_name,
-                contents=[m.content for m in messages if m.role in ("user", "assistant")],
+                contents=contents,
+                config=config,
             )
-            return ProviderResponse(content=resp.text or "", tool_calls=[])
+
+            tool_calls = parse_gemini_function_calls(resp)
+            text_content = resp.text if hasattr(resp, "text") and resp.text else ""
+            return ProviderResponse(content=text_content, tool_calls=tool_calls)
+
         except ImportError:
+            # 2. Fall back to google.generativeai if installed
             try:
                 import google.generativeai as gai
+                from google.generativeai.types import content_types
+
                 gai.configure(api_key=self.api_key)
-                model = gai.GenerativeModel(self.model_name)
-                resp = model.generate_content([m.content for m in messages if m.role in ("user", "assistant")])
-                return ProviderResponse(content=resp.text or "", tool_calls=[])
+                model = gai.GenerativeModel(
+                    self.model_name,
+                    tools=[{"function_declarations": declarations}] if declarations else None,
+                )
+                contents = [m.content for m in messages if m.role in ("user", "assistant")]
+                resp = model.generate_content(
+                    contents,
+                    generation_config={"temperature": temperature},
+                )
+
+                tool_calls = parse_gemini_function_calls(resp)
+                try:
+                    text_content = resp.text or ""
+                except Exception:
+                    text_content = ""
+                return ProviderResponse(content=text_content, tool_calls=tool_calls)
             except Exception as exc:
                 raise ProviderError(f"Failed to communicate with Gemini API: {exc}")
         except Exception as exc:

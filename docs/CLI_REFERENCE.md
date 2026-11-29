@@ -199,10 +199,12 @@ task-factory agent --prompt "Inspect the Click repository"
 task-factory agent --provider gemini
 ```
 
-#### Key Capabilities:
+#### Key Capabilities & Safety Controls:
 - **Zero Arbitrary Execution:** Operates strictly via an action registry; the model never executes arbitrary shell commands.
-- **Confirmation Boundary:** Read-only inspections run immediately; file-modifying mutations (spec/solution/test generation) require explicit user confirmation.
-- **Provider Decoupling:** Supports `mock` (deterministic, zero cloud dependence) and `gemini` (live Google GenAI SDK).
+- **Confirmation Boundary:** Read-only inspections run immediately; state-modifying mutations (`generate_specs`, `generate_solutions`, `generate_tests`) require explicit interactive user confirmation (`[y/N]`).
+- **Non-Interactive Safety:** In single-prompt mode (`--prompt "..."`), mutation operations are safely rejected with a clear explanation rather than automatically approved.
+- **Structured Function Calling:** Full Google GenAI SDK tool/function calling conversion and parsing with automatic function calling disabled on model side.
+- **Provider Decoupling:** Supports `mock` (deterministic, zero cloud dependence) and `gemini` (live Google GenAI SDK with credentials via `GEMINI_API_KEY`).
 - **Session Continuity:** Maintains multi-turn conversation context across interactions.
 
 ---

@@ -60,22 +60,42 @@ class AgentSession:
             for tc in response.tool_calls:
                 # Check confirmation policy
                 if self.registry.requires_confirmation(tc.action_name):
+                    if confirm_callback is None:
+                        # Non-interactive mode without confirmation callback MUST safely reject
+                        cancel_res = ActionResult(
+                            action_name=tc.action_name,
+                            success=False,
+                            summary=(
+                                f"Action '{tc.action_name}' was rejected: operation modifies state and "
+                                "requires explicit user confirmation, but no interactive confirmation mechanism is available."
+                            ),
+                            data={},
+                            error="Non-interactive execution cannot approve confirmation-required operations.",
+                        )
+                        self.messages.append(
+                            ChatMessage(
+                                role="tool",
+                                content=json.dumps(cancel_res.to_dict()),
+                                tool_call_id=tc.call_id,
+                            )
+                        )
+                        continue
+
                     confirm_prompt = (
                         f"Action '{tc.action_name}' will modify factory state with arguments: {tc.arguments}. "
                         "Proceed? [y/N]: "
                     )
                     confirmed = False
-                    if confirm_callback:
+                    try:
                         confirmed = confirm_callback(confirm_prompt)
-                    else:
-                        # Default auto-decline if no callback provided in interactive flow
+                    except Exception:
                         confirmed = False
 
                     if not confirmed:
                         cancel_res = ActionResult(
                             action_name=tc.action_name,
                             success=False,
-                            summary=f"Action '{tc.action_name}' was cancelled by user.",
+                            summary=f"Action '{tc.action_name}' was rejected: user declined confirmation.",
                             data={},
                             error="User rejected confirmation.",
                         )
@@ -133,8 +153,8 @@ def run_agent_repl(
             return False
 
     if single_prompt:
-        # Non-interactive single query
-        reply = session.send_user_message(single_prompt, confirm_callback=lambda _: True)
+        # Non-interactive single query: pass confirm_callback=None so mutation actions safely reject
+        reply = session.send_user_message(single_prompt, confirm_callback=None)
         print(reply)
         return 0
 

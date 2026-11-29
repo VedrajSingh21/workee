@@ -13,7 +13,9 @@ from .providers import (
     ProviderResponse,
     ToolCall,
     ToolDefinition,
+    convert_tool_definition_to_gemini_declaration,
     get_provider,
+    parse_gemini_function_calls,
 )
 
 __all__ = [
@@ -29,6 +31,8 @@ __all__ = [
     "ProviderResponse",
     "ToolCall",
     "ToolDefinition",
+    "convert_tool_definition_to_gemini_declaration",
     "get_provider",
+    "parse_gemini_function_calls",
     "run_agent_repl",
 ]

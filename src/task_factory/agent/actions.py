@@ -171,14 +171,44 @@ class ActionRegistry:
 
     def execute_action(self, action_name: str, arguments: Dict[str, Any]) -> ActionResult:
         """Executes the requested action deterministically using core factory engines."""
-        handler = getattr(self, f"_action_{action_name}", None)
-        if not handler:
+        tool_defs = {t.name: t for t in self.get_tool_definitions()}
+        if action_name not in tool_defs:
             return ActionResult(
                 action_name=action_name,
                 success=False,
                 summary=f"Unknown action: {action_name}",
                 data={},
                 error=f"Action '{action_name}' is not registered in ActionRegistry.",
+            )
+
+        if not isinstance(arguments, dict):
+            return ActionResult(
+                action_name=action_name,
+                success=False,
+                summary=f"Invalid arguments for {action_name}: arguments must be a dictionary/mapping.",
+                data={},
+                error="Action arguments must be a JSON object / dictionary.",
+            )
+
+        schema = tool_defs[action_name].parameters_schema
+        validation_error = self._validate_arguments_against_schema(schema, arguments)
+        if validation_error:
+            return ActionResult(
+                action_name=action_name,
+                success=False,
+                summary=f"Schema validation failed for {action_name}: {validation_error}",
+                data={},
+                error=validation_error,
+            )
+
+        handler = getattr(self, f"_action_{action_name}", None)
+        if not handler:
+            return ActionResult(
+                action_name=action_name,
+                success=False,
+                summary=f"Handler missing for registered action: {action_name}",
+                data={},
+                error=f"No internal handler registered for action '{action_name}'.",
             )
 
         try:
@@ -199,6 +229,31 @@ class ActionRegistry:
                 data={},
                 error=str(exc),
             )
+
+    def _validate_arguments_against_schema(self, schema: Dict[str, Any], arguments: Dict[str, Any]) -> Optional[str]:
+        """Validates arguments against required keys, unexpected keys, and types."""
+        required = schema.get("required", [])
+        for req in required:
+            if req not in arguments:
+                return f"Missing required argument: '{req}'"
+
+        properties = schema.get("properties", {})
+        unexpected = set(arguments.keys()) - set(properties.keys())
+        if unexpected:
+            return f"Unexpected argument(s) for action: {', '.join(sorted(unexpected))}"
+
+        for key, val in arguments.items():
+            expected_type = properties[key].get("type")
+            if expected_type == "string" and not isinstance(val, str):
+                return f"Argument '{key}' must be a string, got {type(val).__name__}"
+            elif expected_type == "boolean" and not isinstance(val, bool):
+                return f"Argument '{key}' must be a boolean, got {type(val).__name__}"
+            elif expected_type == "integer" and (not isinstance(val, int) or isinstance(val, bool)):
+                return f"Argument '{key}' must be an integer, got {type(val).__name__}"
+            elif expected_type == "number" and (not isinstance(val, (int, float)) or isinstance(val, bool)):
+                return f"Argument '{key}' must be a number, got {type(val).__name__}"
+
+        return None
 
     # -------------------------------------------------------------------------
     # Action Implementations
