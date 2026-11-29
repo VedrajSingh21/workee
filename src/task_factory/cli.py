@@ -26,6 +26,13 @@ from task_factory.solutions import (
     write_solution_bundle_atomic,
     write_solution_report_atomic,
 )
+from task_factory.feature_tests import (
+    FeatureTestGenerator,
+    FeatureTestRunner,
+    FeatureTestValidator,
+    serialize_generation_report,
+    serialize_validation_report,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -206,6 +213,57 @@ def build_parser() -> argparse.ArgumentParser:
         help="Allow overwriting existing solution bundles and reports",
     )
     solutions_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output result as JSON to stdout",
+    )
+
+    # generate-tests subcommand
+    tests_parser = subparsers.add_parser(
+        "generate-tests",
+        help="Generate independent behavioral test suites from validated task specifications.",
+    )
+    tests_parser.add_argument(
+        "--repo",
+        required=True,
+        help="Approved repository ID (e.g. click)",
+    )
+    tests_parser.add_argument(
+        "--commit",
+        required=True,
+        help="Exact 40-character hexadecimal Git commit SHA",
+    )
+    tests_parser.add_argument(
+        "--spec-path",
+        default=None,
+        help="Path to task specifications report JSON (optional)",
+    )
+    tests_parser.add_argument(
+        "--solutions-dir",
+        default=None,
+        help="Path to solutions directory for post-generation Oracle validation (optional)",
+    )
+    tests_parser.add_argument(
+        "--workspace",
+        default=None,
+        help="Custom workspace directory for checkouts (optional)",
+    )
+    tests_parser.add_argument(
+        "--output-dir",
+        default=None,
+        help="Custom output directory for feature test suites (optional)",
+    )
+    tests_parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Allow overwriting existing feature tests and manifests",
+    )
+    tests_parser.add_argument(
+        "--skip-validation",
+        action="store_true",
+        help="Skip G1 NOP and G2 Oracle execution validation (optional)",
+    )
+    tests_parser.add_argument(
         "--json",
         action="store_true",
         help="Output result as JSON to stdout",
@@ -525,6 +583,150 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"    Checksum:       sha256:{sol.patch_checksum_sha256[:16]}...")
                     print(f"    Modified Files: {', '.join(sol.modified_files_actual)}")
                     print(f"    Isolated Apply: {val.patch_application.status} (exit {val.patch_application.exit_code})")
+                print("============================================================")
+            return 0
+        except TaskFactoryError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+        except Exception as exc:
+            print(f"UNEXPECTED ERROR: {exc}", file=sys.stderr)
+            return 1
+
+    elif args.command == "generate-tests":
+        validated_sha = validate_commit_sha(args.commit)
+        repo_def = get_approved_repository(args.repo)
+
+        intake_dir = (
+            Path(args.workspace).resolve() / "intake" / repo_def.id
+            if args.workspace
+            else Path.cwd() / "workspace" / "intake" / repo_def.id
+        )
+
+        spec_file = (
+            Path(args.spec_path).resolve()
+            if args.spec_path
+            else Path.cwd()
+            / "workspace"
+            / "task_specs"
+            / repo_def.id
+            / validated_sha
+            / "task_specs.json"
+        )
+
+        if not spec_file.is_file():
+            print(
+                f"ERROR: Task specification report not found at {spec_file}. "
+                "Run 'task-factory generate-specs' first.",
+                file=sys.stderr,
+            )
+            return 1
+
+        solutions_dir = (
+            Path(args.solutions_dir).resolve()
+            if args.solutions_dir
+            else Path.cwd() / "workspace" / "solutions" / repo_def.id / validated_sha
+        )
+
+        output_dir = (
+            Path(args.output_dir).resolve()
+            if args.output_dir
+            else Path.cwd() / "workspace" / "feature_tests" / repo_def.id / validated_sha
+        )
+        output_dir.mkdir(parents=True, exist_ok=True)
+
+        try:
+            from task_factory.specification.models import TaskSpecification
+            with open(spec_file, "r", encoding="utf-8") as f:
+                specs_data = json.load(f)
+
+            specs = [
+                TaskSpecification.from_dict(s)
+                for s in specs_data.get("specifications", [])
+            ]
+
+            generator = FeatureTestGenerator(workspace_root=Path.cwd())
+            validator = FeatureTestValidator()
+            runner = FeatureTestRunner(workspace_root=Path.cwd(), intake_dir=intake_dir)
+
+            generated_suites = []
+            validation_results = []
+
+            for spec in specs:
+                suite = generator.generate_suite_for_specification(spec)
+                issues = validator.validate_suite(suite, spec)
+                if issues:
+                    raise TaskFactoryError(
+                        f"Validation failed for suite '{suite.task_id}': {'; '.join(issues)}"
+                    )
+
+                generator.persist_task_test_artifacts(
+                    suite=suite,
+                    output_dir=output_dir,
+                    overwrite=args.overwrite,
+                )
+                generated_suites.append(suite)
+
+                if not args.skip_validation:
+                    patch_path = solutions_dir / spec.task_id / "implementation.patch"
+                    g1_res, g2_res = runner.run_validation(
+                        suite=suite,
+                        solution_patch_path=patch_path if patch_path.is_file() else None,
+                    )
+                    validation_results.append(g1_res)
+                    if g2_res:
+                        validation_results.append(g2_res)
+
+            # Persist summary reports
+            serialize_generation_report(
+                suites=generated_suites,
+                repository=repo_def.id,
+                base_commit=validated_sha,
+                output_path=output_dir / "generation_report.json",
+            )
+
+            if validation_results:
+                serialize_validation_report(
+                    results=validation_results,
+                    repository=repo_def.id,
+                    base_commit=validated_sha,
+                    output_path=output_dir / "validation_report.json",
+                )
+
+            if args.json:
+                out = {
+                    "repository": repo_def.id,
+                    "commit_sha": validated_sha,
+                    "suites_generated": len(generated_suites),
+                    "suites": [s.to_dict() for s in generated_suites],
+                    "validations": [v.to_dict() for v in validation_results],
+                }
+                print(serialize_json_deterministic(out))
+            else:
+                print("============================================================")
+                print("FEATURE TEST GENERATION: SUCCESS")
+                print("============================================================")
+                print(f"Repository ID:       {repo_def.id}")
+                print(f"Commit SHA:          {validated_sha}")
+                print(f"Engine Version:      v{FeatureTestGenerator.GENERATOR_VERSION}")
+                print(f"Specs Evaluated:     {len(specs)}")
+                print(f"Suites Generated:    {len(generated_suites)}")
+                print(f"Total Test Cases:    {sum(len(s.cases) for s in generated_suites)}")
+                print(f"Output Directory:    {output_dir}")
+                print("============================================================")
+                print("GENERATED FEATURE TEST SUITES:")
+                for suite in generated_suites:
+                    print(f"  [{suite.task_id}] {suite.test_module_filename}")
+                    print(f"    Cases Count:    {len(suite.cases)}")
+                    print(f"    Checksum:       sha256:{suite.checksum_sha256[:16]}...")
+                    print(f"    Requirements:   {len(suite.covered_requirements)} covered")
+                    print(f"    Edge Cases:     {len(suite.covered_edge_cases)} covered")
+
+                if validation_results:
+                    print("============================================================")
+                    print("VALIDATION SUMMARY (G1 NOP & G2 ORACLE):")
+                    for v in validation_results:
+                        status_str = "PASS" if v.passed else "FAIL"
+                        print(f"  [{v.task_id}] {v.phase}: {status_str} (exit {v.exit_code}, passed {v.passed_count}, failed {v.failed_count})")
                 print("============================================================")
             return 0
         except TaskFactoryError as exc:
