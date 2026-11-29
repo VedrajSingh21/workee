@@ -204,7 +204,7 @@ def test_9_cli_agent_prompt_flag(capsys):
     exit_code = main(["agent", "--prompt", "Show config"])
     assert exit_code == 0
     captured = capsys.readouterr()
-    assert "I will display the current active configuration." in captured.out
+    assert "Config source:" in captured.out or "Default repo:" in captured.out
 
 
 def test_10_backward_compatibility_intake_unchanged(capsys):
@@ -346,4 +346,143 @@ def test_18_schema_validation_invalid_type(test_config):
     res = registry.execute_action("validate_tasks", {"fast_baseline": "not_a_boolean"})
     assert res.success is False
     assert "must be a boolean" in res.error
+
+
+def test_19_gemini_history_conversion_with_tools_and_responses():
+    """convert_chat_messages_to_gemini_contents accurately preserves function_call and function_response."""
+    from task_factory.agent import convert_chat_messages_to_gemini_contents
+
+    messages = [
+        ChatMessage(role="system", content="System instruction"),
+        ChatMessage(role="user", content="Inspect repo"),
+        ChatMessage(
+            role="assistant",
+            content="I will inspect it",
+            tool_calls=[ToolCall(call_id="call_inspect_1", action_name="inspect_repo", arguments={"repo_id": "click"})],
+        ),
+        ChatMessage(
+            role="tool",
+            content=json.dumps({"action_name": "inspect_repo", "success": True, "data": {"modules": 5}}),
+            tool_call_id="call_inspect_1",
+        ),
+        ChatMessage(role="assistant", content="The repo has 5 modules."),
+    ]
+
+    contents = convert_chat_messages_to_gemini_contents(messages)
+    assert len(contents) == 4  # System prompt skipped in contents
+
+    # 1. User text
+    assert contents[0]["role"] == "user"
+    assert contents[0]["parts"][0]["text"] == "Inspect repo"
+
+    # 2. Model call
+    assert contents[1]["role"] == "model"
+    assert contents[1]["parts"][0]["text"] == "I will inspect it"
+    assert contents[1]["parts"][1]["function_call"]["name"] == "inspect_repo"
+    assert contents[1]["parts"][1]["function_call"]["args"] == {"repo_id": "click"}
+    assert contents[1]["parts"][1]["function_call"]["id"] == "call_inspect_1"
+
+    # 3. User function response
+    assert contents[2]["role"] == "user"
+    fn_resp = contents[2]["parts"][0]["function_response"]
+    assert fn_resp["name"] == "inspect_repo"
+    assert fn_resp["id"] == "call_inspect_1"
+    assert fn_resp["response"]["data"]["modules"] == 5
+
+    # 4. Final model text
+    assert contents[3]["role"] == "model"
+    assert contents[3]["parts"][0]["text"] == "The repo has 5 modules."
+
+
+def test_20_multi_round_tool_cycles(test_config):
+    """AgentSession executes multiple consecutive tool-call rounds before returning final answer."""
+    provider = MockProvider(
+        scripted_responses=[
+            # Round 1: call show_config
+            ProviderResponse(
+                content="Checking config first",
+                tool_calls=[ToolCall(call_id="call_1", action_name="show_config", arguments={})],
+            ),
+            # Round 2: call list_tasks
+            ProviderResponse(
+                content="Now listing tasks",
+                tool_calls=[ToolCall(call_id="call_2", action_name="list_tasks", arguments={})],
+            ),
+            # Final text turn
+            ProviderResponse(content="Completed both checks successfully!"),
+        ]
+    )
+    registry = ActionRegistry(config=test_config)
+    session = AgentSession(provider=provider, registry=registry, max_tool_rounds=5)
+
+    reply = session.send_user_message("Check config and tasks")
+    assert reply == "Completed both checks successfully!"
+
+    # Verify message sequence
+    roles = [m.role for m in session.messages]
+    assert roles == [
+        "system",
+        "user",
+        "assistant",  # Round 1 call
+        "tool",       # Round 1 result
+        "assistant",  # Round 2 call
+        "tool",       # Round 2 result
+        "assistant",  # Final text
+    ]
+
+
+def test_21_max_tool_rounds_limit_prevention(test_config):
+    """AgentSession safely stops and warns when max_tool_rounds limit is reached."""
+    # An infinite loop where model always requests another tool call
+    provider = MockProvider(
+        scripted_responses=[
+            ProviderResponse(
+                content="Calling tool again",
+                tool_calls=[ToolCall(call_id=f"call_{i}", action_name="show_config", arguments={})],
+            )
+            for i in range(10)
+        ]
+    )
+    registry = ActionRegistry(config=test_config)
+    session = AgentSession(provider=provider, registry=registry, max_tool_rounds=3)
+
+    reply = session.send_user_message("Run endless loop")
+    assert "Reached maximum tool execution rounds limit (3)" in reply
+
+
+def test_22_malformed_function_call_handling(test_config):
+    """Malformed function call arguments are rejected fail-closed without crashing."""
+    from task_factory.agent import parse_gemini_function_calls
+
+    mock_resp = MagicMock()
+    # Direct function_call with invalid JSON string args
+    bad_call = MagicMock()
+    bad_call.name = "inspect_repo"
+    bad_call.args = "{invalid_json: 123"
+    bad_call.id = "bad_call_1"
+
+    mock_resp.function_calls = [bad_call]
+    tool_calls = parse_gemini_function_calls(mock_resp)
+
+    assert len(tool_calls) == 1
+    assert "__parse_error__" in tool_calls[0].arguments
+
+    # Now verify AgentSession records the parse error cleanly
+    provider = MockProvider(
+        scripted_responses=[
+            ProviderResponse(content="Calling tool", tool_calls=tool_calls),
+            ProviderResponse(content="Handled parse error safely."),
+        ]
+    )
+    registry = ActionRegistry(config=test_config)
+    session = AgentSession(provider=provider, registry=registry)
+
+    reply = session.send_user_message("Run tool")
+    assert reply == "Handled parse error safely."
+
+    tool_msg = [m for m in session.messages if m.role == "tool"][0]
+    data = json.loads(tool_msg.content)
+    assert data["success"] is False
+    assert "Invalid JSON in function arguments" in data["error"]
+
 

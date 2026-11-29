@@ -275,6 +275,10 @@ task-factory validate
 # 9. Inspect and validate configuration settings
 task-factory config show
 task-factory config validate
+
+# 10. Optional: Conversational terminal agent (offline mock or live Gemini)
+task-factory agent
+task-factory agent --prompt "Inspect the Click repository"
 ```
 
 > **Full Documentation:** For detailed options, exit codes, and configuration schemas, refer to the [CLI Reference Guide](docs/CLI_REFERENCE.md).

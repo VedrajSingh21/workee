@@ -203,7 +203,10 @@ task-factory agent --provider gemini
 - **Zero Arbitrary Execution:** Operates strictly via an action registry; the model never executes arbitrary shell commands.
 - **Confirmation Boundary:** Read-only inspections run immediately; state-modifying mutations (`generate_specs`, `generate_solutions`, `generate_tests`) require explicit interactive user confirmation (`[y/N]`).
 - **Non-Interactive Safety:** In single-prompt mode (`--prompt "..."`), mutation operations are safely rejected with a clear explanation rather than automatically approved.
-- **Structured Function Calling:** Full Google GenAI SDK tool/function calling conversion and parsing with automatic function calling disabled on model side.
+- **Repeated Tool-Call Cycles:** Supports multi-round autonomous tool calling within a single user turn, continuing until the model responds with plain text or reaches `max_tool_rounds` (default 5).
+- **Infinite Loop Prevention:** `max_tool_rounds: int = 5` strictly caps consecutive function-call rounds and emits an explanatory warning if the model loops without terminating.
+- **Full Gemini History Conversion:** Translates conversation history into standard Gemini `Content` objects containing text, structured `function_call` parts, and structured `function_response` parts rather than flattening into text strings.
+- **Fail-Closed Malformed Call Handling:** Malformed JSON arguments, non-dict parameters, or missing function names are intercepted before execution and reported back as structured tool errors without crashing the session.
 - **Provider Decoupling:** Supports `mock` (deterministic, zero cloud dependence) and `gemini` (live Google GenAI SDK with credentials via `GEMINI_API_KEY`).
 - **Session Continuity:** Maintains multi-turn conversation context across interactions.
 

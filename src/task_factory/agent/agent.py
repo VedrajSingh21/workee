@@ -22,6 +22,7 @@ class AgentSession:
     provider: BaseLanguageModelProvider
     registry: ActionRegistry
     messages: List[ChatMessage] = field(default_factory=list)
+    max_tool_rounds: int = 5
     system_prompt: str = (
         "You are the Coding Task Factory conversational agent. "
         "You help users inspect repositories, discover feature opportunities, "
@@ -39,17 +40,29 @@ class AgentSession:
         user_input: str,
         confirm_callback: Optional[Callable[[str], bool]] = None,
     ) -> str:
-        """Processes a user message, performs model turn(s), executes tools, and returns final reply."""
+        """
+        Processes a user message, performs model turns, executes tools,
+        supports multi-round tool calling cycles up to max_tool_rounds,
+        and returns final reply.
+        """
         self.messages.append(ChatMessage(role="user", content=user_input))
 
         tools = self.registry.get_tool_definitions()
-        response: ProviderResponse = self.provider.generate_chat_response(
-            messages=self.messages,
-            available_tools=tools,
-        )
+        rounds_executed = 0
 
-        # Handle tool calls if returned
-        if response.tool_calls:
+        while rounds_executed < self.max_tool_rounds:
+            rounds_executed += 1
+            response: ProviderResponse = self.provider.generate_chat_response(
+                messages=self.messages,
+                available_tools=tools,
+            )
+
+            # If no tool calls emitted, record assistant message and return content
+            if not response.tool_calls:
+                self.messages.append(ChatMessage(role="assistant", content=response.content))
+                return response.content
+
+            # Record assistant turn containing the tool calls
             assistant_msg = ChatMessage(
                 role="assistant",
                 content=response.content,
@@ -57,7 +70,27 @@ class AgentSession:
             )
             self.messages.append(assistant_msg)
 
+            # Execute every tool call emitted in this turn
             for tc in response.tool_calls:
+                # Check for malformed arguments flagged during parsing
+                if isinstance(tc.arguments, dict) and "__parse_error__" in tc.arguments:
+                    err_msg = tc.arguments["__parse_error__"]
+                    malformed_res = ActionResult(
+                        action_name=tc.action_name or "unknown",
+                        success=False,
+                        summary=f"Failed to execute action '{tc.action_name}': {err_msg}",
+                        data={},
+                        error=err_msg,
+                    )
+                    self.messages.append(
+                        ChatMessage(
+                            role="tool",
+                            content=json.dumps(malformed_res.to_dict()),
+                            tool_call_id=tc.call_id,
+                        )
+                    )
+                    continue
+
                 # Check confirmation policy
                 if self.registry.requires_confirmation(tc.action_name):
                     if confirm_callback is None:
@@ -118,17 +151,13 @@ class AgentSession:
                     )
                 )
 
-            # Generate second turn with tool results
-            second_resp = self.provider.generate_chat_response(
-                messages=self.messages,
-                available_tools=tools,
-            )
-            self.messages.append(ChatMessage(role="assistant", content=second_resp.content))
-            return second_resp.content
-
-        # Simple assistant text response
-        self.messages.append(ChatMessage(role="assistant", content=response.content))
-        return response.content
+        # Loop ended because max_tool_rounds reached
+        limit_msg = (
+            f"Reached maximum tool execution rounds limit ({self.max_tool_rounds}). "
+            "Stopping execution to prevent runaway loops."
+        )
+        self.messages.append(ChatMessage(role="assistant", content=limit_msg))
+        return limit_msg
 
 
 def run_agent_repl(
