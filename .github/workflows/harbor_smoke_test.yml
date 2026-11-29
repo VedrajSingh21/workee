@@ -59,6 +59,10 @@ jobs:
         run: |
           PYTHONPATH=src python -m pytest tests/unit -v
 
+      - name: Execute Quality Validation Orchestration (All Benchmark Tasks)
+        run: |
+          PYTHONPATH=src python -m task_factory validate --output workspace/validation/validation_report.json
+
       - name: Lint Harbor Smoke Test Task
         run: |
           python -c "from harbor.cli.main import app; import sys; sys.argv=['harbor', 'lint', 'tasks/harbor_smoke_test']; app()"
@@ -531,4 +535,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: harbor-smoke-test-results
-          path: jobs/
+          path: |
+            jobs/
+            workspace/validation/

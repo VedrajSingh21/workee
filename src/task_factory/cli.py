@@ -33,6 +33,11 @@ from task_factory.feature_tests import (
     serialize_generation_report,
     serialize_validation_report,
 )
+from task_factory.validation import (
+    QualityValidationEngine,
+    serialize_json_deterministic as serialize_validation_json,
+    write_validation_report_atomic,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -264,6 +269,53 @@ def build_parser() -> argparse.ArgumentParser:
         help="Skip G1 NOP and G2 Oracle execution validation (optional)",
     )
     tests_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output result as JSON to stdout",
+    )
+
+    # validate subcommand
+    validate_parser = subparsers.add_parser(
+        "validate",
+        help="Execute unified quality gates and validation orchestration across benchmark tasks.",
+        description="Execute unified quality gates and validation orchestration across benchmark tasks.",
+    )
+    validate_parser.add_argument(
+        "--task",
+        default=None,
+        help="Validate a specific task by directory or name (optional; defaults to all benchmark tasks)",
+    )
+    validate_parser.add_argument(
+        "--tasks-dir",
+        default=None,
+        help="Path to tasks directory (optional; defaults to tasks)",
+    )
+    validate_parser.add_argument(
+        "--workspace",
+        default=None,
+        help="Custom intake workspace directory for checkouts (optional)",
+    )
+    validate_parser.add_argument(
+        "--output",
+        default=None,
+        help="Path to output validation report JSON (optional; defaults to workspace/validation/validation_report.json)",
+    )
+    validate_parser.add_argument(
+        "--fast-baseline",
+        action="store_true",
+        help="Run targeted baseline test subset for faster regression verification",
+    )
+    validate_parser.add_argument(
+        "--skip-baseline-regression",
+        action="store_true",
+        help="Skip baseline regression test execution in G0/G2",
+    )
+    validate_parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Allow overwriting existing validation report",
+    )
+    validate_parser.add_argument(
         "--json",
         action="store_true",
         help="Output result as JSON to stdout",
@@ -729,6 +781,68 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"  [{v.task_id}] {v.phase}: {status_str} (exit {v.exit_code}, passed {v.passed_count}, failed {v.failed_count})")
                 print("============================================================")
             return 0
+        except TaskFactoryError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+        except Exception as exc:
+            print(f"UNEXPECTED ERROR: {exc}", file=sys.stderr)
+            return 1
+
+    elif args.command == "validate":
+        tasks_dir = Path(args.tasks_dir).resolve() if args.tasks_dir else Path.cwd() / "tasks"
+        intake_dir = Path(args.workspace).resolve() if args.workspace else Path.cwd() / "workspace" / "intake" / "click"
+        output_file = (
+            Path(args.output).resolve()
+            if args.output
+            else Path.cwd() / "workspace" / "validation" / "validation_report.json"
+        )
+
+        try:
+            engine = QualityValidationEngine(
+                workspace_root=Path.cwd(),
+                tasks_dir=tasks_dir,
+                intake_dir=intake_dir,
+            )
+
+            options = {
+                "fast_baseline": args.fast_baseline,
+                "skip_baseline_regression": args.skip_baseline_regression,
+            }
+
+            report = engine.validate_all(task_filter=args.task, options=options)
+            write_validation_report_atomic(output_file, report, overwrite=True)
+
+            if args.json:
+                print(serialize_validation_json(report.to_dict()))
+            else:
+                print("============================================================")
+                print(f"QUALITY VALIDATION ORCHESTRATION: {report.summary['overall_status']}")
+                print("============================================================")
+                print(f"Report ID:          {report.report_id}")
+                print(f"Engine Version:     v{report.engine_version}")
+                print(f"Harbor Version:     {report.harbor_version}")
+                print(f"Tasks Evaluated:    {report.summary['total_tasks_evaluated']}")
+                print(f"Passed Tasks:       {report.summary['passed_tasks_count']}")
+                print(f"Failed Tasks:       {report.summary['failed_tasks_count']}")
+                print(f"Report File:        {output_file}")
+                print("============================================================")
+                print("TASK RESULTS:")
+                for task_res in report.task_results:
+                    manifest = task_res.task_manifest
+                    print(f"  [{manifest.task_name}] {task_res.overall_state.value}")
+                    print(f"    Directory:      {manifest.task_id}")
+                    print(f"    Tests Count:    {manifest.test_count}")
+                    print(f"    Package Hash:   {manifest.package_hash[:16]}...")
+                    print("    Gates:")
+                    for gid, gr in task_res.gate_results.items():
+                        mand_str = "MANDATORY" if gr.is_mandatory else "OPTIONAL"
+                        res_str = gr.state.value
+                        print(f"      {gid} ({gr.gate_name}) [{mand_str}]: {res_str} ({gr.duration_seconds}s)")
+                        if gr.failure_message:
+                            print(f"        Failure: {gr.failure_message}")
+                print("============================================================")
+
+            return 0 if report.summary["failed_tasks_count"] == 0 else 1
         except TaskFactoryError as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
             return 1
