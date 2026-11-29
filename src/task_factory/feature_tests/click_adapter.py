@@ -51,7 +51,7 @@ class ClickTestAdapter:
             ),
             TestCaseDefinition(
                 test_id="test_dependent_option_multiple_prerequisites_all_present",
-                requirement_ids=["REQ-DEP-01"],
+                requirement_ids=["REQ-DEP-01", "REQ-DEP-06"],
                 criterion_ids=["CRIT-DEP-01"],
                 edge_case_ids=[],
                 category=TestCategory.CORE_FUNCTIONALITY,
@@ -61,7 +61,7 @@ class ClickTestAdapter:
             ),
             TestCaseDefinition(
                 test_id="test_dependent_option_multiple_prerequisites_one_missing",
-                requirement_ids=["REQ-DEP-01", "REQ-DEP-02"],
+                requirement_ids=["REQ-DEP-01", "REQ-DEP-02", "REQ-DEP-06"],
                 criterion_ids=["CRIT-DEP-02"],
                 edge_case_ids=[],
                 category=TestCategory.ERROR_HANDLING,
@@ -71,7 +71,7 @@ class ClickTestAdapter:
             ),
             TestCaseDefinition(
                 test_id="test_dependent_option_omitted_no_enforcement",
-                requirement_ids=["REQ-DEP-03"],
+                requirement_ids=["REQ-DEP-03", "REQ-DEP-05"],
                 criterion_ids=["CRIT-DEP-03"],
                 edge_case_ids=[],
                 category=TestCategory.CORE_FUNCTIONALITY,
@@ -329,7 +329,7 @@ def test_dependent_option_resilient_parsing():
         cases: List[TestCaseDefinition] = [
             TestCaseDefinition(
                 test_id="test_option_deprecation_warning_emitted_boolean",
-                requirement_ids=["REQ-DEP-META-01", "REQ-DEP-META-02"],
+                requirement_ids=["REQ-DEPR-01", "REQ-DEPR-02"],
                 criterion_ids=["CRIT-DEP-META-01"],
                 edge_case_ids=[],
                 category=TestCategory.CORE_FUNCTIONALITY,
@@ -339,7 +339,7 @@ def test_dependent_option_resilient_parsing():
             ),
             TestCaseDefinition(
                 test_id="test_option_deprecation_custom_message",
-                requirement_ids=["REQ-DEP-META-01", "REQ-DEP-META-02"],
+                requirement_ids=["REQ-DEPR-01", "REQ-DEPR-02"],
                 criterion_ids=["CRIT-DEP-META-01"],
                 edge_case_ids=[],
                 category=TestCategory.CORE_FUNCTIONALITY,
@@ -349,7 +349,7 @@ def test_dependent_option_resilient_parsing():
             ),
             TestCaseDefinition(
                 test_id="test_argument_deprecation_warning_emitted",
-                requirement_ids=["REQ-DEP-META-01", "REQ-DEP-META-02"],
+                requirement_ids=["REQ-DEPR-01", "REQ-DEPR-02"],
                 criterion_ids=["CRIT-DEP-META-01"],
                 edge_case_ids=[],
                 category=TestCategory.CORE_FUNCTIONALITY,
@@ -359,7 +359,7 @@ def test_dependent_option_resilient_parsing():
             ),
             TestCaseDefinition(
                 test_id="test_deprecation_help_text_record",
-                requirement_ids=["REQ-DEP-META-03"],
+                requirement_ids=["REQ-DEPR-04"],
                 criterion_ids=["CRIT-DEP-META-02"],
                 edge_case_ids=[],
                 category=TestCategory.CORE_FUNCTIONALITY,
@@ -369,7 +369,7 @@ def test_dependent_option_resilient_parsing():
             ),
             TestCaseDefinition(
                 test_id="test_deprecated_option_omitted_no_warning",
-                requirement_ids=["REQ-DEP-META-02"],
+                requirement_ids=["REQ-DEPR-03"],
                 criterion_ids=["CRIT-DEP-META-03"],
                 edge_case_ids=[],
                 category=TestCategory.CORE_FUNCTIONALITY,
@@ -379,7 +379,7 @@ def test_dependent_option_resilient_parsing():
             ),
             TestCaseDefinition(
                 test_id="test_deprecated_option_default_no_warning",
-                requirement_ids=["REQ-DEP-META-02"],
+                requirement_ids=["REQ-DEPR-03"],
                 criterion_ids=["CRIT-DEP-META-03"],
                 edge_case_ids=["EDGE-DEP-META-01"],
                 category=TestCategory.CORE_FUNCTIONALITY,
@@ -389,7 +389,7 @@ def test_dependent_option_resilient_parsing():
             ),
             TestCaseDefinition(
                 test_id="test_non_deprecated_parameters_unaffected",
-                requirement_ids=["REQ-DEP-META-04"],
+                requirement_ids=["REQ-DEPR-05"],
                 criterion_ids=["CRIT-DEP-META-04"],
                 edge_case_ids=[],
                 category=TestCategory.COMPATIBILITY,
