@@ -20,6 +20,12 @@ from task_factory.specification import (
     serialize_task_specification_report,
     write_task_specification_report_atomic,
 )
+from task_factory.solutions import (
+    ReferenceSolutionEngine,
+    serialize_json_deterministic,
+    write_solution_bundle_atomic,
+    write_solution_report_atomic,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -159,6 +165,47 @@ def build_parser() -> argparse.ArgumentParser:
         help="Allow overwriting existing task specification report",
     )
     specs_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output result as JSON to stdout",
+    )
+
+    # generate-solutions subcommand
+    solutions_parser = subparsers.add_parser(
+        "generate-solutions",
+        help="Generate minimal, reproducible reference implementation patches from validated task specifications.",
+    )
+    solutions_parser.add_argument(
+        "--repo",
+        required=True,
+        help="Approved repository ID (e.g. click)",
+    )
+    solutions_parser.add_argument(
+        "--commit",
+        required=True,
+        help="Exact 40-character hexadecimal Git commit SHA",
+    )
+    solutions_parser.add_argument(
+        "--spec-path",
+        default=None,
+        help="Path to task specifications report JSON (optional)",
+    )
+    solutions_parser.add_argument(
+        "--workspace",
+        default=None,
+        help="Custom workspace directory for checkouts (optional)",
+    )
+    solutions_parser.add_argument(
+        "--output-dir",
+        default=None,
+        help="Custom output directory for solution bundles (optional)",
+    )
+    solutions_parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Allow overwriting existing solution bundles and reports",
+    )
+    solutions_parser.add_argument(
         "--json",
         action="store_true",
         help="Output result as JSON to stdout",
@@ -381,6 +428,103 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"    Source Opportunity: {spec.source_opportunity_id}")
                     print(f"    Status:             {spec.status}")
                     print(f"    Distinctness:       {spec.distinctness.classification}")
+                print("============================================================")
+            return 0
+        except TaskFactoryError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+        except Exception as exc:
+            print(f"UNEXPECTED ERROR: {exc}", file=sys.stderr)
+            return 1
+
+    elif args.command == "generate-solutions":
+        try:
+            repo_def = get_approved_repository(args.repo)
+            if repo_def.id != "click":
+                print(
+                    f"ERROR: Solution generator for repository '{repo_def.id}' ({repo_def.language}) is not yet implemented.",
+                    file=sys.stderr,
+                )
+                return 1
+
+            validated_sha = validate_commit_sha(args.commit)
+            workspace_dir = (
+                Path(args.workspace).resolve()
+                if args.workspace
+                else Path.cwd() / "workspace" / "intake"
+            )
+            checkout_dir = workspace_dir / repo_def.id
+
+            spec_path = (
+                Path(args.spec_path).resolve()
+                if args.spec_path
+                else Path.cwd() / "workspace" / "task_specs" / repo_def.id / validated_sha / "task_specs.json"
+            )
+
+            if not spec_path.is_file():
+                print(f"ERROR: Task specification report not found at: {spec_path}", file=sys.stderr)
+                return 1
+
+            spec_report = json.loads(spec_path.read_text(encoding="utf-8"))
+
+            intake_service = RepositoryIntakeService(base_workspace_dir=workspace_dir)
+            engine = ReferenceSolutionEngine(intake_service=intake_service)
+
+            report, patches = engine.generate_solutions(
+                spec_report=spec_report,
+                checkout_dir=checkout_dir,
+                expected_repo_id=repo_def.id,
+                expected_commit_sha=validated_sha,
+            )
+
+            output_dir = (
+                Path(args.output_dir).resolve()
+                if args.output_dir
+                else Path.cwd() / "workspace" / "solutions" / repo_def.id / validated_sha
+            )
+            output_dir.mkdir(parents=True, exist_ok=True)
+
+            val_map = {v.task_id: v for v in report.validation_results}
+            for solution in report.solutions:
+                task_dir = output_dir / solution.task_id
+                patch_content = patches[solution.task_id]
+                validation = val_map[solution.task_id]
+                write_solution_bundle_atomic(
+                    task_dir=task_dir,
+                    patch_content=patch_content,
+                    solution=solution,
+                    validation=validation,
+                    overwrite=args.overwrite,
+                )
+
+            write_solution_report_atomic(
+                target_path=output_dir / "solutions_report.json",
+                report=report,
+                overwrite=args.overwrite,
+            )
+
+            if args.json:
+                print(serialize_json_deterministic(report.to_dict()))
+            else:
+                print("============================================================")
+                print("REFERENCE SOLUTION GENERATION: SUCCESS")
+                print("============================================================")
+                print(f"Repository ID:       {report.repository_id}")
+                print(f"Commit SHA:          {report.commit_sha}")
+                print(f"Engine Version:      v{report.engine_version}")
+                print(f"Specs Evaluated:     {report.total_specifications_evaluated}")
+                print(f"Solutions Generated: {report.solutions_generated_count}")
+                print(f"Validated Cleanly:   {report.solutions_validated_count}")
+                print(f"Output Directory:    {output_dir}")
+                print("============================================================")
+                print("GENERATED SOLUTIONS:")
+                for sol in report.solutions:
+                    val = val_map[sol.task_id]
+                    print(f"  [{sol.task_id}] {sol.title}")
+                    print(f"    Status:         {sol.status}")
+                    print(f"    Checksum:       sha256:{sol.patch_checksum_sha256[:16]}...")
+                    print(f"    Modified Files: {', '.join(sol.modified_files_actual)}")
+                    print(f"    Isolated Apply: {val.patch_application.status} (exit {val.patch_application.exit_code})")
                 print("============================================================")
             return 0
         except TaskFactoryError as exc:

@@ -69,3 +69,23 @@ class SpecificationError(TaskFactoryError):
 class SpecificationValidationError(SpecificationError):
     """Raised when input discovery report or evidence fails validation."""
     pass
+
+
+class SolutionError(TaskFactoryError):
+    """Base exception for reference solution generation errors."""
+    pass
+
+
+class SolutionValidationError(SolutionError):
+    """Raised when solution inputs, patch structure, or constraints fail validation."""
+    pass
+
+
+class PatchApplicationError(SolutionError):
+    """Raised when a generated patch fails to apply cleanly to the baseline checkout."""
+    pass
+
+
+class UnsupportedSolutionRepositoryError(SolutionError):
+    """Raised when solution generation is requested for an unsupported repository."""
+    pass

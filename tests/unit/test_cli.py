@@ -329,3 +329,158 @@ def test_cli_generate_specs_json_flag(mock_generate, mock_write, capsys):
     captured = capsys.readouterr()
     assert '"report_schema_version": "1.0"' in captured.out
     assert '"repository_id": "click"' in captured.out
+
+
+def test_cli_generate_solutions_missing_arguments():
+    """Missing required arguments for generate-solutions exits with code 2."""
+    with pytest.raises(SystemExit) as exc_info:
+        main(["generate-solutions"])
+    assert exc_info.value.code == 2
+
+
+def test_cli_generate_solutions_unsupported_repo_error(capsys):
+    """Generate-solutions on unsupported repository exits with code 1."""
+    exit_code = main(["generate-solutions", "--repo", "zod", "--commit", "934813e4d421071a1b3db3973c02fe2721359a6e"])
+    assert exit_code == 1
+    captured = capsys.readouterr()
+    assert "Solution generator for repository 'zod' (TypeScript) is not yet implemented" in captured.err
+
+
+def test_cli_generate_solutions_invalid_commit_error(capsys):
+    """Generate-solutions with invalid commit exits with code 1."""
+    exit_code = main(["generate-solutions", "--repo", "click", "--commit", "invalid_sha"])
+    assert exit_code == 1
+    captured = capsys.readouterr()
+    assert "ERROR: Commit SHA must be exactly 40 hexadecimal characters" in captured.err
+
+
+def test_cli_generate_solutions_missing_spec_report_error(capsys, tmp_path):
+    """Generate-solutions with nonexistent spec path exits with code 1."""
+    fake_path = tmp_path / "nonexistent_specs.json"
+    exit_code = main([
+        "generate-solutions",
+        "--repo", "click",
+        "--commit", "934813e4d421071a1b3db3973c02fe2721359a6e",
+        "--spec-path", str(fake_path),
+    ])
+    assert exit_code == 1
+    captured = capsys.readouterr()
+    assert "Task specification report not found at" in captured.err
+
+
+@patch("task_factory.cli.write_solution_report_atomic")
+@patch("task_factory.cli.write_solution_bundle_atomic")
+@patch("task_factory.cli.ReferenceSolutionEngine.generate_solutions")
+def test_cli_generate_solutions_success(mock_generate, mock_bundle, mock_report_write, capsys, tmp_path):
+    """Successful generate-solutions prints summary and exits with code 0."""
+    from task_factory.solutions.models import (
+        PatchApplicationResult,
+        PatchApplicationStatus,
+        SolutionMetadata,
+        SolutionReport,
+        SolutionStatus,
+        SolutionValidationResult,
+    )
+
+    spec_file = tmp_path / "task_specs.json"
+    spec_file.write_text('{"repository_id": "click", "commit_sha": "934813e4d421071a1b3db3973c02fe2721359a6e", "specifications": []}', encoding="utf-8")
+
+    mock_report = SolutionReport(
+        report_schema_version="1.0",
+        engine_version="0.1.0",
+        repository_id="click",
+        commit_sha="934813e4d421071a1b3db3973c02fe2721359a6e",
+        total_specifications_evaluated=1,
+        solutions_generated_count=1,
+        solutions_validated_count=1,
+        solutions=[
+            SolutionMetadata(
+                task_id="task-01",
+                source_opportunity_id="HYP_TEST",
+                repository="click",
+                base_commit="934813e4d421071a1b3db3973c02fe2721359a6e",
+                specification_fingerprint="01",
+                adapter_name="test_adapter",
+                adapter_version="0.1.0",
+                generator_version="0.1.0",
+                status=SolutionStatus.VALIDATED.value,
+                title="Title 1",
+                summary="Summary 1",
+                modified_files_expected=["src/click/core.py"],
+                modified_files_actual=["src/click/core.py"],
+                patch_checksum_sha256="b" * 64,
+                patch_size_bytes=200,
+                patch_line_count=20,
+            )
+        ],
+        validation_results=[
+            SolutionValidationResult(
+                task_id="task-01",
+                valid=True,
+                validation_status="VALIDATED",
+                patch_application=PatchApplicationResult(
+                    status=PatchApplicationStatus.APPLIED_CLEANLY.value,
+                    target_commit="934813e4d421071a1b3db3973c02fe2721359a6e",
+                    applied_cleanly=True,
+                    exit_code=0,
+                    modified_files_actual=["src/click/core.py"],
+                ),
+                checksum_verified=True,
+                allowed_files_verified=True,
+                whitespace_verified=True,
+            )
+        ],
+        summary={"total": 1, "validated": 1, "failed": 0},
+    )
+    mock_generate.return_value = (mock_report, {"task-01": "diff --git..."})
+
+    exit_code = main([
+        "generate-solutions",
+        "--repo", "click",
+        "--commit", "934813e4d421071a1b3db3973c02fe2721359a6e",
+        "--spec-path", str(spec_file),
+    ])
+
+    assert exit_code == 0
+    captured = capsys.readouterr()
+    assert "REFERENCE SOLUTION GENERATION: SUCCESS" in captured.out
+    assert "Solutions Generated: 1" in captured.out
+    assert "Validated Cleanly:   1" in captured.out
+
+
+@patch("task_factory.cli.write_solution_report_atomic")
+@patch("task_factory.cli.write_solution_bundle_atomic")
+@patch("task_factory.cli.ReferenceSolutionEngine.generate_solutions")
+def test_cli_generate_solutions_json_flag(mock_generate, mock_bundle, mock_report_write, capsys, tmp_path):
+    """--json flag prints serialized JSON report to stdout."""
+    from task_factory.solutions.models import SolutionReport
+
+    spec_file = tmp_path / "task_specs.json"
+    spec_file.write_text('{"repository_id": "click", "commit_sha": "934813e4d421071a1b3db3973c02fe2721359a6e", "specifications": []}', encoding="utf-8")
+
+    mock_report = SolutionReport(
+        report_schema_version="1.0",
+        engine_version="0.1.0",
+        repository_id="click",
+        commit_sha="934813e4d421071a1b3db3973c02fe2721359a6e",
+        total_specifications_evaluated=0,
+        solutions_generated_count=0,
+        solutions_validated_count=0,
+        solutions=[],
+        validation_results=[],
+        summary={},
+    )
+    mock_generate.return_value = (mock_report, {})
+
+    exit_code = main([
+        "generate-solutions",
+        "--repo", "click",
+        "--commit", "934813e4d421071a1b3db3973c02fe2721359a6e",
+        "--spec-path", str(spec_file),
+        "--json",
+    ])
+
+    assert exit_code == 0
+    captured = capsys.readouterr()
+    assert '"report_schema_version": "1.0"' in captured.out
+    assert '"repository_id": "click"' in captured.out
