@@ -187,6 +187,88 @@ class RepositoryIntakeService:
             provenance_file=provenance_file,
         )
 
+    def validate_checkout_provenance(
+        self,
+        repo_id: str,
+        commit_sha: str,
+        checkout_dir: Path | None = None,
+    ) -> ProvenanceRecord:
+        """
+        Comprehensive provenance and checkout validator for consuming services (like analyzers).
+
+        Validates:
+        1. Repository ID against approved registry.
+        2. Strict 40-character hexadecimal commit SHA.
+        3. Path containment and strict absence of symlinks.
+        4. Valid Git repository in clean detached HEAD state at exact commit SHA.
+        5. Origin URL matches canonical repository definition.
+        6. Working tree cleanliness.
+        7. Full provenance JSON validation (schema, repo_id, URL, commits, detached HEAD, status).
+        """
+        repo_def = get_approved_repository(repo_id)
+        validated_sha = validate_commit_sha(commit_sha)
+
+        if checkout_dir is None:
+            checkout_dir = self.base_workspace_dir / repo_def.id
+
+        self._validate_path_safety(checkout_dir)
+
+        if not checkout_dir.is_dir():
+            raise WorkspaceCollisionError(
+                f"Checkout directory does not exist: {checkout_dir}. "
+                f"Please run 'task-factory intake --repo {repo_def.id} --commit {validated_sha}' first."
+            )
+
+        if not is_valid_git_repository(checkout_dir):
+            raise WorkspaceCollisionError(
+                f"Target checkout directory exists but is not a valid Git repository: {checkout_dir}."
+            )
+
+        existing_origin = get_origin_url(checkout_dir)
+        if _normalize_repo_url(existing_origin) != _normalize_repo_url(repo_def.repo_url):
+            raise WorkspaceCollisionError(
+                f"Target directory {checkout_dir} contains an unrelated repository "
+                f"(origin: {existing_origin!r}, expected: {repo_def.repo_url!r})."
+            )
+
+        if not is_working_tree_clean(checkout_dir):
+            raise UnsafeCheckoutError(
+                f"Target directory {checkout_dir} contains uncommitted modifications or untracked files. "
+                "Refusing to analyze a dirty checkout."
+            )
+
+        current_sha = get_head_commit_sha(checkout_dir)
+        if current_sha != validated_sha:
+            raise CommitShaMismatchError(
+                f"Checkout HEAD SHA {current_sha!r} does not match requested SHA {validated_sha!r}."
+            )
+
+        detached_status = is_detached_head(checkout_dir)
+        if not detached_status:
+            raise CommitShaMismatchError(
+                f"Checkout at {checkout_dir} is not in a detached HEAD state."
+            )
+
+        try:
+            rel_checkout_path = checkout_dir.relative_to(self.repo_root).as_posix()
+        except ValueError:
+            rel_checkout_path = f"workspace/intake/{repo_def.id}"
+
+        provenance_file = checkout_dir / "provenance.json"
+        if not provenance_file.is_file():
+            raise ProvenanceError(
+                f"Provenance file missing at {provenance_file}. Repository must be taken in through Repository Intake Engine."
+            )
+
+        return self._verify_and_load_existing_provenance(
+            provenance_file=provenance_file,
+            repo_def=repo_def,
+            validated_sha=validated_sha,
+            resolved_sha=current_sha,
+            rel_checkout_path=rel_checkout_path,
+            detached_status=detached_status,
+        )
+
     def _validate_path_safety(self, checkout_dir: Path) -> None:
         """
         Validates that checkout_dir and all its parent directories are safe,

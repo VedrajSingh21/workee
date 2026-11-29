@@ -48,6 +48,10 @@ jobs:
         run: |
           python tests/ci/test_workflow_verifier.py
 
+      - name: Perform Repository Intake for Click Baseline
+        run: |
+          PYTHONPATH=src python -m task_factory intake --repo click --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+
       - name: Run Task Factory Unit Tests
         run: |
           PYTHONPATH=src python -m pytest tests/unit -v

@@ -9,8 +9,12 @@ import json
 import sys
 from pathlib import Path
 
+from task_factory.analyzers import ClickAnalyzer, serialize_analysis_result, write_analysis_result_atomic
+from task_factory.discovery import DiscoveryEngine, serialize_discovery_report, write_discovery_report_atomic
 from task_factory.errors import TaskFactoryError
 from task_factory.intake import RepositoryIntakeService
+from task_factory.models import validate_commit_sha
+from task_factory.registry import get_approved_repository
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -47,6 +51,73 @@ def build_parser() -> argparse.ArgumentParser:
         help="Output result as JSON",
     )
 
+    # analyze subcommand
+    analyze_parser = subparsers.add_parser(
+        "analyze",
+        help="Statically analyze repository AST and public API inventory.",
+    )
+    analyze_parser.add_argument(
+        "--repo",
+        required=True,
+        help="Approved repository ID (e.g. click)",
+    )
+    analyze_parser.add_argument(
+        "--commit",
+        required=True,
+        help="Exact 40-character hexadecimal Git commit SHA",
+    )
+    analyze_parser.add_argument(
+        "--workspace",
+        default=None,
+        help="Custom workspace directory for checkouts (optional)",
+    )
+    analyze_parser.add_argument(
+        "--output",
+        default=None,
+        help="Custom output file path for analysis JSON (optional)",
+    )
+    analyze_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output result as JSON to stdout",
+    )
+
+    # discover subcommand
+    discover_parser = subparsers.add_parser(
+        "discover",
+        help="Discover feature opportunities and capability gaps from repository AST and extension points.",
+    )
+    discover_parser.add_argument(
+        "--repo",
+        required=True,
+        help="Approved repository ID (e.g. click)",
+    )
+    discover_parser.add_argument(
+        "--commit",
+        required=True,
+        help="Exact 40-character hexadecimal Git commit SHA",
+    )
+    discover_parser.add_argument(
+        "--workspace",
+        default=None,
+        help="Custom workspace directory for checkouts (optional)",
+    )
+    discover_parser.add_argument(
+        "--output",
+        default=None,
+        help="Custom output file path for discovery report JSON (optional)",
+    )
+    discover_parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Allow overwriting existing discovery report",
+    )
+    discover_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output result as JSON to stdout",
+    )
+
     return parser
 
 
@@ -75,6 +146,130 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Git Version:       {result.provenance.git_version}")
                 print(f"Intake Timestamp:  {result.provenance.intake_timestamp_utc}")
                 print(f"Provenance File:   {result.provenance_file}")
+                print("============================================================")
+            return 0
+        except TaskFactoryError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+        except Exception as exc:
+            print(f"UNEXPECTED ERROR: {exc}", file=sys.stderr)
+            return 1
+
+    elif args.command == "analyze":
+        try:
+            repo_def = get_approved_repository(args.repo)
+            validated_sha = validate_commit_sha(args.commit)
+
+            if repo_def.id != "click":
+                raise TaskFactoryError(
+                    f"Analyzer for repository '{repo_def.id}' ({repo_def.language}) is not yet implemented. "
+                    "Only 'click' (Python) is supported in Phase 5B."
+                )
+
+            workspace_dir = Path(args.workspace) if args.workspace else Path.cwd() / "workspace" / "intake"
+            checkout_dir = workspace_dir / repo_def.id
+
+            # Comprehensive provenance, path safety, and Git state validation via RepositoryIntakeService
+            intake_service = RepositoryIntakeService(base_workspace_dir=workspace_dir)
+            provenance = intake_service.validate_checkout_provenance(
+                repo_id=repo_def.id,
+                commit_sha=validated_sha,
+                checkout_dir=checkout_dir,
+            )
+
+            analyzer = ClickAnalyzer()
+            result = analyzer.analyze(checkout_dir=checkout_dir, repo_id=repo_def.id, commit_sha=validated_sha)
+
+            output_path = (
+                Path(args.output)
+                if args.output
+                else Path.cwd() / "workspace" / "analysis" / repo_def.id / validated_sha / "analysis.json"
+            )
+            write_analysis_result_atomic(output_path, result)
+
+            if args.json:
+                print(serialize_analysis_result(result))
+            else:
+                print("============================================================")
+                print("REPOSITORY ANALYSIS: SUCCESS")
+                print("============================================================")
+                print(f"Repository ID:       {result.repository.repository_id}")
+                print(f"Commit SHA:          {result.repository.commit_sha}")
+                print(f"Analyzer Name:       {result.analyzer_name} (v{result.analyzer_version})")
+                print(f"Total Modules:       {result.summary['total_modules']}")
+                print(f"Total Classes:       {result.summary['total_classes']}")
+                print(f"Functions & Methods: {result.summary['total_functions_and_methods']}")
+                print(f"Public API Symbols:  {result.summary['public_symbols_count']}")
+                print(f"Extension Points:    {result.summary['extension_points_count']}")
+                print(f"Analysis File:       {output_path}")
+                print("============================================================")
+            return 0
+        except TaskFactoryError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+        except Exception as exc:
+            print(f"UNEXPECTED ERROR: {exc}", file=sys.stderr)
+            return 1
+
+    elif args.command == "discover":
+        try:
+            repo_def = get_approved_repository(args.repo)
+            validated_sha = validate_commit_sha(args.commit)
+
+            if repo_def.id != "click":
+                raise TaskFactoryError(
+                    f"Discovery engine for repository '{repo_def.id}' ({repo_def.language}) is not yet implemented. "
+                    "Only 'click' (Python) is supported in Phase 5C."
+                )
+
+            workspace_dir = Path(args.workspace) if args.workspace else Path.cwd() / "workspace" / "intake"
+            checkout_dir = workspace_dir / repo_def.id
+
+            # Comprehensive provenance and checkout validation
+            intake_service = RepositoryIntakeService(base_workspace_dir=workspace_dir)
+            provenance = intake_service.validate_checkout_provenance(
+                repo_id=repo_def.id,
+                commit_sha=validated_sha,
+                checkout_dir=checkout_dir,
+            )
+
+            # Generate or reuse Phase 5B AST Analysis
+            analyzer = ClickAnalyzer()
+            analysis_result = analyzer.analyze(checkout_dir=checkout_dir, repo_id=repo_def.id, commit_sha=validated_sha)
+
+            # Execute discovery
+            engine = DiscoveryEngine(checkout_dir=checkout_dir)
+            report = engine.discover(analysis_result)
+
+            output_path = (
+                Path(args.output)
+                if args.output
+                else Path.cwd() / "workspace" / "discovery" / repo_def.id / validated_sha / "opportunities.json"
+            )
+            write_discovery_report_atomic(output_path, report, overwrite=args.overwrite)
+
+            if args.json:
+                print(serialize_discovery_report(report))
+            else:
+                print("============================================================")
+                print("FEATURE OPPORTUNITY DISCOVERY: SUCCESS")
+                print("============================================================")
+                print(f"Repository ID:       {report.repository_id}")
+                print(f"Commit SHA:          {report.commit_sha}")
+                print(f"Discovery Engine:    v{report.discovery_engine_version}")
+                print(f"Signals Extracted:   {report.total_signals_extracted}")
+                print(f"Hypotheses Evaluated:{report.total_hypotheses_evaluated}")
+                print(f"Accepted:            {report.counts_by_status.get('ACCEPTED', 0)}")
+                print(f"Rejected:            {report.counts_by_status.get('REJECTED', 0)}")
+                print(f"Uncertain:           {report.counts_by_status.get('UNCERTAIN', 0)}")
+                print(f"Manual Review:       {report.counts_by_status.get('REQUIRES_MANUAL_REVIEW', 0)}")
+                print(f"Report File:         {output_path}")
+                print("============================================================")
+                if report.counts_by_status.get("ACCEPTED", 0) > 0:
+                    print("ACCEPTED OPPORTUNITIES:")
+                    for opp in report.opportunities:
+                        if opp.status.value == "ACCEPTED":
+                            print(f"  [{opp.opportunity_id}] {opp.title} (Score: {opp.score.total_score}/100)")
                 print("============================================================")
             return 0
         except TaskFactoryError as exc:

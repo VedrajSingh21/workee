@@ -515,3 +515,65 @@ def test_provenance_atomic_write_error_handling(intake_service: RepositoryIntake
     # Ensure no leftover temporary files in target directory
     tmp_files = list(tmp_path.glob(".tmp_*"))
     assert len(tmp_files) == 0
+
+
+def test_validate_checkout_provenance_missing_checkout_dir(intake_service: RepositoryIntakeService):
+    """validate_checkout_provenance raises WorkspaceCollisionError if checkout dir does not exist."""
+    nonexistent = intake_service.base_workspace_dir / "nonexistent"
+    with pytest.raises(WorkspaceCollisionError) as exc_info:
+        intake_service.validate_checkout_provenance("click", TEST_SHA, checkout_dir=nonexistent)
+    assert "Checkout directory does not exist" in str(exc_info.value)
+
+
+@patch("task_factory.intake.is_valid_git_repository", return_value=True)
+@patch("task_factory.intake.get_origin_url", return_value="https://github.com/pallets/click.git")
+@patch("task_factory.intake.is_working_tree_clean", return_value=False)
+def test_validate_checkout_provenance_dirty_tree(mock_clean, mock_origin, mock_repo, intake_service: RepositoryIntakeService):
+    """validate_checkout_provenance rejects dirty working tree."""
+    checkout_dir = intake_service.base_workspace_dir / "click"
+    checkout_dir.mkdir(parents=True)
+    with pytest.raises(UnsafeCheckoutError) as exc_info:
+        intake_service.validate_checkout_provenance("click", TEST_SHA, checkout_dir=checkout_dir)
+    assert "contains uncommitted modifications" in str(exc_info.value)
+
+
+@patch("task_factory.intake.is_valid_git_repository", return_value=True)
+@patch("task_factory.intake.get_origin_url", return_value="https://github.com/pallets/click.git")
+@patch("task_factory.intake.is_working_tree_clean", return_value=True)
+@patch("task_factory.intake.get_head_commit_sha", return_value=TEST_SHA)
+@patch("task_factory.intake.is_detached_head", return_value=True)
+def test_validate_checkout_provenance_missing_prov_file(mock_detached, mock_sha, mock_clean, mock_origin, mock_repo, intake_service: RepositoryIntakeService):
+    """validate_checkout_provenance rejects checkout missing provenance.json."""
+    checkout_dir = intake_service.base_workspace_dir / "click"
+    checkout_dir.mkdir(parents=True)
+    with pytest.raises(ProvenanceError) as exc_info:
+        intake_service.validate_checkout_provenance("click", TEST_SHA, checkout_dir=checkout_dir)
+    assert "Provenance file missing at" in str(exc_info.value)
+
+
+@patch("task_factory.intake.is_valid_git_repository", return_value=True)
+@patch("task_factory.intake.get_origin_url", return_value="https://github.com/pallets/click.git")
+@patch("task_factory.intake.is_working_tree_clean", return_value=True)
+@patch("task_factory.intake.get_head_commit_sha", return_value=TEST_SHA)
+@patch("task_factory.intake.is_detached_head", return_value=True)
+def test_validate_checkout_provenance_mismatched_prov_sha(mock_detached, mock_sha, mock_clean, mock_origin, mock_repo, intake_service: RepositoryIntakeService):
+    """validate_checkout_provenance rejects checkout with mismatched provenance SHA."""
+    checkout_dir = intake_service.base_workspace_dir / "click"
+    checkout_dir.mkdir(parents=True)
+    prov_file = checkout_dir / "provenance.json"
+    prov_file.write_text(json.dumps({
+        "schema_version": "1.0",
+        "repository_id": "click",
+        "canonical_repo_url": "https://github.com/pallets/click.git",
+        "repository_owner_name": "pallets/click",
+        "requested_commit_sha": TEST_SHA,
+        "resolved_commit_sha": "a" * 40,
+        "checkout_path": "workspace/intake/click",
+        "detached_head": True,
+        "intake_timestamp_utc": "2026-11-28T16:00:00Z",
+        "git_version": "git version 2.43.0",
+        "intake_status": "SUCCESS",
+    }), encoding="utf-8")
+    with pytest.raises(ProvenanceError) as exc_info:
+        intake_service.validate_checkout_provenance("click", TEST_SHA, checkout_dir=checkout_dir)
+    assert "does not match expected checkout identity" in str(exc_info.value)
