@@ -24,11 +24,13 @@ from task_factory.agent import (
     ActionResult,
     AgentSession,
     ChatMessage,
+    GeminiProvider,
     MockProvider,
     ProviderError,
     ProviderResponse,
     ToolCall,
     ToolDefinition,
+    convert_chat_messages_to_gemini_contents,
     get_provider,
 )
 from task_factory.cli import main
@@ -484,5 +486,207 @@ def test_22_malformed_function_call_handling(test_config):
     data = json.loads(tool_msg.content)
     assert data["success"] is False
     assert "Invalid JSON in function arguments" in data["error"]
+
+
+def test_23_extract_gemini_system_instruction():
+    """extract_gemini_system_instruction extracts and joins system messages cleanly."""
+    from task_factory.agent import extract_gemini_system_instruction
+
+    messages = [
+        ChatMessage(role="system", content="You are a helpful assistant."),
+        ChatMessage(role="user", content="Hello"),
+        ChatMessage(role="system", content="Follow strict security guidelines."),
+    ]
+    extracted = extract_gemini_system_instruction(messages)
+    assert extracted == "You are a helpful assistant.\n\nFollow strict security guidelines."
+
+    # When no system message exists
+    no_sys = [ChatMessage(role="user", content="Hello")]
+    assert extract_gemini_system_instruction(no_sys) is None
+
+
+def test_24_gemini_provider_passes_system_instruction_to_config():
+    """GeminiProvider passes system_instruction via types.GenerateContentConfig."""
+    import sys
+
+    # Create mock google.genai modules
+    mock_google = MagicMock()
+    mock_genai = MagicMock()
+    mock_types = MagicMock()
+    mock_client = MagicMock()
+    mock_google.genai = mock_genai
+    mock_genai.types = mock_types
+    mock_genai.Client.return_value = mock_client
+
+    mock_resp = MagicMock()
+    mock_resp.text = "System instruction received"
+    mock_resp.function_calls = None
+    mock_client.models.generate_content.return_value = mock_resp
+
+    with patch.dict(sys.modules, {"google": mock_google, "google.genai": mock_genai, "google.genai.types": mock_types}):
+        provider = GeminiProvider(api_key="test_secret_key_123")
+        messages = [
+            ChatMessage(role="system", content="System invariant instructions"),
+            ChatMessage(role="user", content="Test prompt"),
+        ]
+        resp = provider.generate_chat_response(messages, available_tools=[])
+        assert resp.content == "System instruction received"
+
+        # Verify GenerateContentConfig was invoked with system_instruction
+        mock_types.GenerateContentConfig.assert_called_once()
+        config_call_kwargs = mock_types.GenerateContentConfig.call_args.kwargs
+        assert config_call_kwargs.get("system_instruction") == "System invariant instructions"
+
+        # Verify contents passed to generate_content do NOT contain system message
+        client_call_kwargs = mock_client.models.generate_content.call_args.kwargs
+        passed_contents = client_call_kwargs.get("contents")
+        for c in passed_contents:
+            assert c["role"] in ("user", "model")
+            assert c["role"] != "system"
+
+
+def test_25_missing_genai_sdk_raises_provider_error():
+    """Missing canonical google-genai SDK raises clean ProviderError without legacy fallback."""
+    import sys
+
+    # Simulate google.genai not being importable
+    with patch.dict(sys.modules, {"google.genai": None}):
+        provider = GeminiProvider(api_key="test_key")
+        with pytest.raises(ProviderError) as exc_info:
+            provider.generate_chat_response([ChatMessage(role="user", content="hi")], [])
+
+        assert "The canonical Google GenAI SDK ('google-genai') is not installed" in str(exc_info.value)
+        assert "pip install google-genai" in str(exc_info.value)
+
+
+def test_26_api_key_masking_in_repr_and_exceptions():
+    """GeminiProvider never leaks API keys in __repr__, __str__, or error messages."""
+    secret_key = "AIzaSySecret123456789"
+    provider = GeminiProvider(api_key=secret_key)
+
+    # __repr__ and __str__ mask key
+    assert secret_key not in repr(provider)
+    assert secret_key not in str(provider)
+    assert "***REDACTED***" in repr(provider)
+
+    # Exception masking when client raises error containing the key
+    import sys
+    mock_google = MagicMock()
+    mock_genai = MagicMock()
+    mock_types = MagicMock()
+    mock_client = MagicMock()
+    mock_google.genai = mock_genai
+    mock_genai.types = mock_types
+    mock_genai.Client.return_value = mock_client
+    mock_client.models.generate_content.side_effect = RuntimeError(f"Server rejected key {secret_key}")
+
+    with patch.dict(sys.modules, {"google": mock_google, "google.genai": mock_genai, "google.genai.types": mock_types}):
+        with pytest.raises(ProviderError) as exc_info:
+            provider.generate_chat_response([ChatMessage(role="user", content="hi")], [])
+
+        err_str = str(exc_info.value)
+        assert secret_key not in err_str
+        assert "***REDACTED***" in err_str
+
+
+def test_27_multiple_function_calls_in_single_turn_merged(test_config):
+    """Multiple tool calls in a turn execute and are merged into one user Content turn."""
+    # Assistant emits 2 tool calls in 1 turn
+    tc1 = ToolCall(call_id="call_1", action_name="show_config", arguments={})
+    tc2 = ToolCall(call_id="call_2", action_name="list_tasks", arguments={})
+
+    provider = MockProvider(
+        scripted_responses=[
+            ProviderResponse(content="Checking config and tasks", tool_calls=[tc1, tc2]),
+            ProviderResponse(content="Done checking both!"),
+        ]
+    )
+    registry = ActionRegistry(config=test_config)
+    session = AgentSession(provider=provider, registry=registry)
+
+    reply = session.send_user_message("Check all")
+    assert reply == "Done checking both!"
+
+    # Verify Gemini contents conversion merged both tool results into one alternating user Content
+    gemini_contents = convert_chat_messages_to_gemini_contents(session.messages)
+
+    # Role sequence should strictly alternate: user -> model -> user (merged responses) -> model
+    roles = [c["role"] for c in gemini_contents]
+    assert roles == ["user", "model", "user", "model"]
+
+    # The 3rd Content (index 2) must contain exactly 2 function_response parts
+    tool_content = gemini_contents[2]
+    assert tool_content["role"] == "user"
+    assert len(tool_content["parts"]) == 2
+    assert "function_response" in tool_content["parts"][0]
+    assert "function_response" in tool_content["parts"][1]
+    assert tool_content["parts"][0]["function_response"]["id"] == "call_1"
+    assert tool_content["parts"][1]["function_response"]["id"] == "call_2"
+
+
+def test_28_unique_call_ids_generation_and_deduplication():
+    """parse_gemini_function_calls handles missing, empty, and duplicate call IDs."""
+    from task_factory.agent import parse_gemini_function_calls
+
+    mock_resp = MagicMock()
+    # Call 1: None id
+    c1 = MagicMock()
+    c1.name = "show_config"
+    c1.id = None
+    c1.args = {}
+
+    # Call 2: empty id
+    c2 = MagicMock()
+    c2.name = "show_config"
+    c2.id = "   "
+    c2.args = {}
+
+    # Call 3: duplicate id
+    c3 = MagicMock()
+    c3.name = "list_tasks"
+    c3.id = "dup_id"
+    c3.args = {}
+
+    # Call 4: duplicate id
+    c4 = MagicMock()
+    c4.name = "list_tasks"
+    c4.id = "dup_id"
+    c4.args = {}
+
+    mock_resp.function_calls = [c1, c2, c3, c4]
+    parsed_calls = parse_gemini_function_calls(mock_resp)
+
+    assert len(parsed_calls) == 4
+    ids = [c.call_id for c in parsed_calls]
+    # Verify every ID is non-empty and all IDs are strictly unique
+    assert all(len(i) > 0 for i in ids)
+    assert len(ids) == len(set(ids))
+
+
+def test_29_agent_session_provider_error_and_empty_input(test_config):
+    """AgentSession handles provider errors and empty user inputs gracefully."""
+    # Test empty input
+    registry = ActionRegistry(config=test_config)
+    session = AgentSession(provider=MockProvider(), registry=registry)
+
+    r_empty = session.send_user_message("   ")
+    assert r_empty == "Please provide an instruction or question."
+
+    # Test provider exception recovery
+    failing_provider = MagicMock()
+    failing_provider.generate_chat_response.side_effect = ProviderError("Quota exceeded")
+    error_session = AgentSession(provider=failing_provider, registry=registry)
+
+    r_err = error_session.send_user_message("Hello")
+    assert "Model provider error: Quota exceeded" in r_err
+    assert error_session.messages[-1].content == "Model provider error: Quota exceeded"
+
+
+def test_30_list_tasks_nonexistent_dir_rejected(test_config):
+    """list_tasks action rejects non-existent custom tasks directory."""
+    registry = ActionRegistry(config=test_config)
+    res = registry.execute_action("list_tasks", {"tasks_dir": "non_existent_dir_xyz_12345"})
+    assert res.success is False
+    assert "Tasks directory does not exist" in res.error
 
 

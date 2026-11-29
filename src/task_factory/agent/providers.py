@@ -33,6 +33,7 @@ class ChatMessage:
     content: str
     tool_calls: Optional[List[ToolCall]] = None
     tool_call_id: Optional[str] = None
+    action_name: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         d = {
@@ -43,6 +44,8 @@ class ChatMessage:
             d["tool_calls"] = [tc.to_dict() for tc in self.tool_calls]
         if self.tool_call_id:
             d["tool_call_id"] = self.tool_call_id
+        if self.action_name:
+            d["action_name"] = self.action_name
         return d
 
 
@@ -193,16 +196,33 @@ def parse_gemini_function_calls(response_obj: Any) -> List[ToolCall]:
     Extracts structured ToolCall instances from a Gemini API response.
     Handles response.function_calls, candidate parts, and dict responses cleanly.
     Rejects missing function names, invalid JSON, and non-object arguments.
+    Enforces non-empty, strictly unique call IDs across a response turn.
     """
     tool_calls: List[ToolCall] = []
+    seen_call_ids: set[str] = set()
+
+    def _clean_call_id(raw_id: Any, action_name: str, index: int) -> str:
+        base_id = str(raw_id).strip() if raw_id is not None else ""
+        if not base_id:
+            base_id = f"call_{action_name or 'action'}_{index}"
+        candidate_id = base_id
+        suffix = 1
+        while candidate_id in seen_call_ids:
+            candidate_id = f"{base_id}_{suffix}"
+            suffix += 1
+        seen_call_ids.add(candidate_id)
+        return candidate_id
 
     # Helper to parse arguments safely
     def _parse_args(args: Any) -> tuple[bool, Dict[str, Any], Optional[str]]:
         if args is None:
             return True, {}, None
         if isinstance(args, str):
+            clean_str = args.strip()
+            if not clean_str:
+                return True, {}, None
             try:
-                parsed = json.loads(args)
+                parsed = json.loads(clean_str)
             except Exception as e:
                 return False, {}, f"Invalid JSON in function arguments: {e}"
             if not isinstance(parsed, dict):
@@ -218,30 +238,36 @@ def parse_gemini_function_calls(response_obj: Any) -> List[ToolCall]:
         for idx, call in enumerate(calls):
             name = getattr(call, "name", None) or (call.get("name") if isinstance(call, dict) else "")
             name = str(name).strip() if name else ""
-            call_id = getattr(call, "id", None) or getattr(call, "call_id", None) or f"call_{name or 'unnamed'}_{idx}"
+            raw_id = getattr(call, "id", None) or getattr(call, "call_id", None) or (call.get("id") if isinstance(call, dict) else None)
+            call_id = _clean_call_id(raw_id, name, idx)
             raw_args = getattr(call, "args", None) if not isinstance(call, dict) else call.get("args")
-            
+
             valid, parsed_args, err = _parse_args(raw_args)
             if not valid:
                 parsed_args = {"__parse_error__": err}
             elif not name:
                 parsed_args = {"__parse_error__": "Function name is missing or empty."}
 
-            tool_calls.append(ToolCall(call_id=str(call_id), action_name=name, arguments=parsed_args))
+            tool_calls.append(ToolCall(call_id=call_id, action_name=name, arguments=parsed_args))
         return tool_calls
 
-    # 2. Inspect candidates and parts (google.generativeai or raw response)
-    candidates = getattr(response_obj, "candidates", None) or []
-    for cand_idx, cand in enumerate(candidates):
-        content = getattr(cand, "content", None)
-        parts = getattr(content, "parts", None) or []
-        for part_idx, part in enumerate(parts):
-            fn_call = getattr(part, "function_call", None)
+    # 2. Inspect candidates and parts (candidate parts or raw dict response)
+    candidates = getattr(response_obj, "candidates", None) or (
+        response_obj.get("candidates") if isinstance(response_obj, dict) else []
+    ) or []
+    part_counter = 0
+    for cand in candidates:
+        content = getattr(cand, "content", None) or (cand.get("content") if isinstance(cand, dict) else None)
+        parts = getattr(content, "parts", None) or (content.get("parts") if isinstance(content, dict) else []) or []
+        for part in parts:
+            fn_call = getattr(part, "function_call", None) or (part.get("function_call") if isinstance(part, dict) else None)
             if fn_call:
-                name = getattr(fn_call, "name", "")
+                name = getattr(fn_call, "name", None) or (fn_call.get("name") if isinstance(fn_call, dict) else "")
                 name = str(name).strip() if name else ""
-                call_id = getattr(fn_call, "id", None) or f"call_{name or 'unnamed'}_{cand_idx}_{part_idx}"
-                raw_args = getattr(fn_call, "args", {})
+                raw_id = getattr(fn_call, "id", None) or (fn_call.get("id") if isinstance(fn_call, dict) else None)
+                call_id = _clean_call_id(raw_id, name, part_counter)
+                part_counter += 1
+                raw_args = getattr(fn_call, "args", None) if not isinstance(fn_call, dict) else fn_call.get("args")
 
                 valid, parsed_args, err = _parse_args(raw_args)
                 if not valid:
@@ -249,29 +275,39 @@ def parse_gemini_function_calls(response_obj: Any) -> List[ToolCall]:
                 elif not name:
                     parsed_args = {"__parse_error__": "Function name is missing or empty."}
 
-                tool_calls.append(ToolCall(call_id=str(call_id), action_name=name, arguments=parsed_args))
+                tool_calls.append(ToolCall(call_id=call_id, action_name=name, arguments=parsed_args))
 
     return tool_calls
 
 
-def convert_chat_messages_to_gemini_contents(messages: List[ChatMessage]) -> List[Any]:
+def extract_gemini_system_instruction(messages: List[ChatMessage]) -> Optional[str]:
     """
-    Converts internal ChatMessage list to canonical Gemini Content objects / dicts.
+    Extracts system instructions from message history.
+    Preserves instructions separately from conversation content for canonical SDK configuration.
+    """
+    parts = [m.content for m in messages if m.role == "system" and m.content and m.content.strip()]
+    return "\n\n".join(parts) if parts else None
+
+
+def convert_chat_messages_to_gemini_contents(messages: List[ChatMessage]) -> List[Dict[str, Any]]:
+    """
+    Converts internal ChatMessage list to canonical Gemini Content dicts.
     Preserves:
-    - user text
-    - assistant text
-    - assistant function_call parts
-    - tool / function_response parts
+    - user text (role="user")
+    - assistant text and function_call parts (role="model")
+    - tool / function_response parts (role="user")
+    System instructions are omitted from contents (handled via types.GenerateContentConfig).
+    Adjacent user/tool turns are merged into a single user Content object to strictly enforce
+    Gemini's alternating role constraint (user -> model -> user -> model) when multiple tool calls execute.
     """
-    contents: List[Any] = []
+    raw_contents: List[Dict[str, Any]] = []
 
     for msg in messages:
         if msg.role == "system":
-            # In Gemini generate_content, system instructions are handled via system_instruction config,
-            # or prepended as user context.
+            # System instructions are passed separately in SDK configuration
             continue
         elif msg.role == "user":
-            contents.append({
+            raw_contents.append({
                 "role": "user",
                 "parts": [{"text": msg.content}],
             })
@@ -281,7 +317,7 @@ def convert_chat_messages_to_gemini_contents(messages: List[ChatMessage]) -> Lis
                 parts.append({"text": msg.content})
             if msg.tool_calls:
                 for tc in msg.tool_calls:
-                    fn_part = {
+                    fn_part: Dict[str, Any] = {
                         "name": tc.action_name,
                         "args": tc.arguments,
                     }
@@ -289,40 +325,50 @@ def convert_chat_messages_to_gemini_contents(messages: List[ChatMessage]) -> Lis
                         fn_part["id"] = tc.call_id
                     parts.append({"function_call": fn_part})
             if parts:
-                contents.append({
+                raw_contents.append({
                     "role": "model",
                     "parts": parts,
                 })
         elif msg.role == "tool":
-            # Tool results correspond to function_response parts
-            response_content: Dict[str, Any] = {}
+            response_payload: Dict[str, Any] = {}
             if msg.content:
                 try:
-                    response_content = json.loads(msg.content)
+                    parsed = json.loads(msg.content)
+                    if isinstance(parsed, dict):
+                        response_payload = parsed
+                    else:
+                        response_payload = {"result": parsed}
                 except Exception:
-                    response_content = {"output": msg.content}
-            
-            # Map action_name if stored in response
-            action_name = response_content.get("action_name", "tool_result")
+                    response_payload = {"output": msg.content}
+
+            action_name = msg.action_name or response_payload.get("action_name", "tool_result")
             fn_resp_part: Dict[str, Any] = {
                 "name": action_name,
-                "response": response_content,
+                "response": response_payload,
             }
             if msg.tool_call_id:
                 fn_resp_part["id"] = msg.tool_call_id
 
-            contents.append({
+            raw_contents.append({
                 "role": "user",
                 "parts": [{"function_response": fn_resp_part}],
             })
 
-    return contents
+    # Merge adjacent same-role messages (crucial for multi-tool calls in a single turn)
+    merged_contents: List[Dict[str, Any]] = []
+    for item in raw_contents:
+        if merged_contents and merged_contents[-1]["role"] == item["role"]:
+            merged_contents[-1]["parts"].extend(item["parts"])
+        else:
+            merged_contents.append(item)
+
+    return merged_contents
 
 
 class GeminiProvider(BaseLanguageModelProvider):
     """
     Google Gemini model provider with structured tool / function calling support.
-    Interacts via Google GenAI SDK (google.genai or google.generativeai).
+    Interacts strictly via the canonical Google GenAI SDK (google.genai).
     """
 
     def __init__(self, api_key: Optional[str] = None, model_name: str = "gemini-2.5-flash"):
@@ -332,6 +378,12 @@ class GeminiProvider(BaseLanguageModelProvider):
                 "Gemini API key is required. Set the GEMINI_API_KEY environment variable."
             )
         self.model_name = model_name
+
+    def __repr__(self) -> str:
+        return f"GeminiProvider(model='{self.model_name}', api_key='***REDACTED***')"
+
+    def __str__(self) -> str:
+        return self.__repr__()
 
     def generate_chat_response(
         self,
@@ -343,20 +395,32 @@ class GeminiProvider(BaseLanguageModelProvider):
         declarations = [convert_tool_definition_to_gemini_declaration(t) for t in available_tools]
 
         try:
-            # 1. Try google.genai (Current GenAI SDK)
             from google import genai
             from google.genai import types
+        except ImportError as exc:
+            raise ProviderError(
+                "The canonical Google GenAI SDK ('google-genai') is not installed. "
+                "Install it with: pip install google-genai"
+            ) from exc
 
+        try:
             client = genai.Client(api_key=self.api_key)
 
-            # Build config with function declarations and disabled automatic function calling
-            config = types.GenerateContentConfig(
-                temperature=temperature,
-                tools=[types.Tool(function_declarations=declarations)] if declarations else None,
-                automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True) if declarations else None,
-            )
+            # Extract system instruction for config
+            system_instruction = extract_gemini_system_instruction(messages)
 
-            # Build structured contents preserving user, model, function_call, and function_response
+            config_kwargs: Dict[str, Any] = {
+                "temperature": temperature,
+            }
+            if system_instruction:
+                config_kwargs["system_instruction"] = system_instruction
+            if declarations:
+                config_kwargs["tools"] = [types.Tool(function_declarations=declarations)]
+                config_kwargs["automatic_function_calling"] = types.AutomaticFunctionCallingConfig(disable=True)
+
+            config = types.GenerateContentConfig(**config_kwargs)
+
+            # Convert messages to structured contents
             contents = convert_chat_messages_to_gemini_contents(messages)
             resp = client.models.generate_content(
                 model=self.model_name,
@@ -368,33 +432,13 @@ class GeminiProvider(BaseLanguageModelProvider):
             text_content = resp.text if hasattr(resp, "text") and resp.text else ""
             return ProviderResponse(content=text_content, tool_calls=tool_calls)
 
-        except ImportError:
-            # 2. Fall back to google.generativeai if installed
-            try:
-                import google.generativeai as gai
-                from google.generativeai.types import content_types
-
-                gai.configure(api_key=self.api_key)
-                model = gai.GenerativeModel(
-                    self.model_name,
-                    tools=[{"function_declarations": declarations}] if declarations else None,
-                )
-                contents = convert_chat_messages_to_gemini_contents(messages)
-                resp = model.generate_content(
-                    contents,
-                    generation_config={"temperature": temperature},
-                )
-
-                tool_calls = parse_gemini_function_calls(resp)
-                try:
-                    text_content = resp.text or ""
-                except Exception:
-                    text_content = ""
-                return ProviderResponse(content=text_content, tool_calls=tool_calls)
-            except Exception as exc:
-                raise ProviderError(f"Failed to communicate with Gemini API: {exc}")
+        except ProviderError:
+            raise
         except Exception as exc:
-            raise ProviderError(f"Failed to communicate with Gemini API: {exc}")
+            err_msg = str(exc)
+            if self.api_key:
+                err_msg = err_msg.replace(self.api_key, "***REDACTED***")
+            raise ProviderError(f"Gemini API call failed: {err_msg}") from None
 
 
 def get_provider(

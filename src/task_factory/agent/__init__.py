@@ -15,6 +15,7 @@ from .providers import (
     ToolDefinition,
     convert_chat_messages_to_gemini_contents,
     convert_tool_definition_to_gemini_declaration,
+    extract_gemini_system_instruction,
     get_provider,
     parse_gemini_function_calls,
 )
@@ -34,6 +35,7 @@ __all__ = [
     "ToolDefinition",
     "convert_chat_messages_to_gemini_contents",
     "convert_tool_definition_to_gemini_declaration",
+    "extract_gemini_system_instruction",
     "get_provider",
     "parse_gemini_function_calls",
     "run_agent_repl",

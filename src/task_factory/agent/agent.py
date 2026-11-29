@@ -45,17 +45,26 @@ class AgentSession:
         supports multi-round tool calling cycles up to max_tool_rounds,
         and returns final reply.
         """
-        self.messages.append(ChatMessage(role="user", content=user_input))
+        clean_input = user_input.strip() if user_input else ""
+        if not clean_input:
+            return "Please provide an instruction or question."
+
+        self.messages.append(ChatMessage(role="user", content=clean_input))
 
         tools = self.registry.get_tool_definitions()
         rounds_executed = 0
 
         while rounds_executed < self.max_tool_rounds:
             rounds_executed += 1
-            response: ProviderResponse = self.provider.generate_chat_response(
-                messages=self.messages,
-                available_tools=tools,
-            )
+            try:
+                response: ProviderResponse = self.provider.generate_chat_response(
+                    messages=self.messages,
+                    available_tools=tools,
+                )
+            except Exception as exc:
+                err_msg = f"Model provider error: {exc}"
+                self.messages.append(ChatMessage(role="assistant", content=err_msg))
+                return err_msg
 
             # If no tool calls emitted, record assistant message and return content
             if not response.tool_calls:
@@ -87,6 +96,7 @@ class AgentSession:
                             role="tool",
                             content=json.dumps(malformed_res.to_dict()),
                             tool_call_id=tc.call_id,
+                            action_name=tc.action_name,
                         )
                     )
                     continue
@@ -110,6 +120,7 @@ class AgentSession:
                                 role="tool",
                                 content=json.dumps(cancel_res.to_dict()),
                                 tool_call_id=tc.call_id,
+                                action_name=tc.action_name,
                             )
                         )
                         continue
@@ -137,6 +148,7 @@ class AgentSession:
                                 role="tool",
                                 content=json.dumps(cancel_res.to_dict()),
                                 tool_call_id=tc.call_id,
+                                action_name=tc.action_name,
                             )
                         )
                         continue
@@ -148,6 +160,7 @@ class AgentSession:
                         role="tool",
                         content=json.dumps(res.to_dict()),
                         tool_call_id=tc.call_id,
+                        action_name=tc.action_name,
                     )
                 )
 
@@ -168,7 +181,12 @@ def run_agent_repl(
 ) -> int:
     """Runs interactive REPL or single-prompt agent query."""
     cfg = config or load_config()
-    provider = get_provider(provider_name=provider_name, api_key=api_key)
+    try:
+        provider = get_provider(provider_name=provider_name, api_key=api_key)
+    except ProviderError as exc:
+        print(f"Agent Provider Error: {exc}", file=sys.stderr)
+        return 1
+
     registry = ActionRegistry(config=cfg)
     session = AgentSession(provider=provider, registry=registry)
 

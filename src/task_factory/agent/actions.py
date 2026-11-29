@@ -450,7 +450,13 @@ class ActionRegistry:
         return ActionResult(action_name="explain_failure", success=True, summary=summary, data={"failures": failures})
 
     def _action_list_tasks(self, args: Dict[str, Any]) -> ActionResult:
-        tasks_dir = Path(args["tasks_dir"]).resolve() if args.get("tasks_dir") else self.config.tasks_dir.resolve()
+        if args.get("tasks_dir"):
+            tasks_dir = Path(args["tasks_dir"]).resolve()
+            if not tasks_dir.is_dir():
+                raise ActionExecutionError(f"Tasks directory does not exist or is not a directory: {tasks_dir}")
+        else:
+            tasks_dir = self.config.tasks_dir.resolve()
+
         engine = QualityValidationEngine(workspace_root=self.config.workspace_root, tasks_dir=tasks_dir)
         manifests = engine.discover_benchmark_tasks()
 
