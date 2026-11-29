@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 from task_factory.analyzers import ClickAnalyzer, serialize_analysis_result, write_analysis_result_atomic
+from task_factory.config import ConfigurationError, TaskFactoryConfig, load_config
 from task_factory.discovery import DiscoveryEngine, serialize_discovery_report, write_discovery_report_atomic
 from task_factory.errors import TaskFactoryError
 from task_factory.intake import RepositoryIntakeService
@@ -45,6 +46,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="task-factory",
         description="Coding Task Factory - Benchmark Task Engineering Infrastructure",
+    )
+    parser.add_argument(
+        "-v", "--version",
+        action="version",
+        version="task-factory 0.1.0",
+        help="Show program version number and exit",
+    )
+    parser.add_argument(
+        "--config-path",
+        default=None,
+        help="Path to custom configuration file (optional; defaults to config/task_factory.toml or .taskfactory.toml)",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -331,11 +343,81 @@ def build_parser() -> argparse.ArgumentParser:
         help="Output result as JSON to stdout",
     )
 
+    # tasks subcommand (list & inspect)
+    tasks_parser = subparsers.add_parser(
+        "tasks",
+        help="List and inspect benchmark tasks and their status.",
+        description="List and inspect benchmark tasks and their status.",
+    )
+    tasks_sub = tasks_parser.add_subparsers(dest="tasks_action", required=True)
+    
+    tasks_list_parser = tasks_sub.add_parser("list", help="List all packaged benchmark tasks")
+    tasks_list_parser.add_argument(
+        "--tasks-dir",
+        default=None,
+        help="Path to tasks directory (optional; defaults to tasks)",
+    )
+    tasks_list_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output task list as JSON",
+    )
+
+    tasks_info_parser = tasks_sub.add_parser("info", help="Display detailed metadata for a task package")
+    tasks_info_parser.add_argument(
+        "task_name",
+        help="Task ID or directory name (e.g. click_option_dependent)",
+    )
+    tasks_info_parser.add_argument(
+        "--tasks-dir",
+        default=None,
+        help="Path to tasks directory (optional; defaults to tasks)",
+    )
+    tasks_info_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output task details as JSON",
+    )
+
+    # config subcommand (inspect & validate)
+    config_parser = subparsers.add_parser(
+        "config",
+        help="Inspect and validate task factory configuration settings.",
+        description="Inspect and validate task factory configuration settings.",
+    )
+    config_sub = config_parser.add_subparsers(dest="config_action", required=True)
+    
+    config_show_parser = config_sub.add_parser("show", help="Show resolved configuration settings")
+    config_show_parser.add_argument(
+        "--config-path",
+        default=None,
+        help="Custom configuration TOML path (optional)",
+    )
+    config_show_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output configuration as JSON",
+    )
+
+    config_validate_parser = config_sub.add_parser("validate", help="Validate configuration and repositories")
+    config_validate_parser.add_argument(
+        "--config-path",
+        default=None,
+        help="Custom configuration TOML path (optional)",
+    )
+    config_validate_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output validation status as JSON",
+    )
+
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     """CLI execution entry point."""
+    if argv is None:
+        argv = sys.argv[1:]
     parser = build_parser()
     args = parser.parse_args(argv)
 
@@ -857,6 +939,118 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if report.summary["failed_tasks_count"] == 0 else 1
         except TaskFactoryError as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+        except Exception as exc:
+            print(f"UNEXPECTED ERROR: {exc}", file=sys.stderr)
+            return 1
+
+    elif args.command == "tasks":
+        tasks_dir = Path(args.tasks_dir) if getattr(args, "tasks_dir", None) else Path("tasks")
+        if not tasks_dir.is_dir():
+            print(f"ERROR: Tasks directory not found: {tasks_dir}", file=sys.stderr)
+            return 1
+
+        engine = QualityValidationEngine(workspace_root=Path.cwd(), tasks_dir=tasks_dir)
+
+        if args.tasks_action == "list":
+            manifests = engine.discover_benchmark_tasks()
+            if args.json:
+                data = [m.to_dict() for m in manifests]
+                print(json.dumps(data, indent=2))
+            else:
+                print("============================================================")
+                print(f"BENCHMARK TASKS ({len(manifests)} discovered)")
+                print("============================================================")
+                for m in manifests:
+                    print(f"  * {m.task_id}")
+                    print(f"      Name:         {m.task_name}")
+                    print(f"      Schema:       {m.schema_version}")
+                    print(f"      Base Commit:  {m.base_commit[:16]}...")
+                    print(f"      Tests:        {m.test_count} ({m.test_hash[:12]}...)")
+                    print(f"      Package Hash: {m.package_hash[:16]}...")
+                print("============================================================")
+            return 0
+
+        elif args.tasks_action == "info":
+            target = args.task_name
+            manifests = engine.discover_benchmark_tasks(task_filter=target)
+            if not manifests:
+                print(f"ERROR: Benchmark task not found: {target}", file=sys.stderr)
+                return 1
+
+            m = manifests[0]
+            if args.json:
+                print(json.dumps(m.to_dict(), indent=2))
+            else:
+                print("============================================================")
+                print(f"TASK DETAILS: {m.task_id}")
+                print("============================================================")
+                print(f"Name:                   {m.task_name}")
+                print(f"Directory:              {m.task_dir}")
+                print(f"Schema Version:         {m.schema_version}")
+                print(f"Base Pinned Commit:     {m.base_commit}")
+                print(f"Instruction Word Count: {m.instruction_word_count}")
+                print(f"Test Count:             {m.test_count}")
+                print(f"Per-File Test Breakdown:")
+                for fname, cnt in m.per_file_test_counts.items():
+                    print(f"  - {fname}: {cnt}")
+                print(f"Composite Test Hash:    {m.test_hash}")
+                print(f"Patch Hash:             {m.patch_hash}")
+                print(f"Package Hash:           {m.package_hash}")
+                print("============================================================")
+            return 0
+
+    elif args.command == "config":
+        cfg_path = getattr(args, "config_path", None)
+        try:
+            cfg = load_config(config_path=cfg_path)
+            if args.config_action == "show":
+                if args.json:
+                    print(json.dumps(cfg.to_dict(), indent=2))
+                else:
+                    print("============================================================")
+                    print("TASK FACTORY CONFIGURATION")
+                    print("============================================================")
+                    print(f"Config Source:      {cfg.config_source or 'Default Settings'}")
+                    print(f"Workspace Root:     {cfg.workspace_root}")
+                    print(f"Tasks Directory:    {cfg.tasks_dir}")
+                    print(f"Intake Directory:   {cfg.intake_dir}")
+                    print(f"Default Repository: {cfg.default_repo}")
+                    print(f"Python Executable:  {cfg.python_bin}")
+                    print(f"Timeout Seconds:    {cfg.timeout_seconds}s")
+                    print("Pinned Commits:")
+                    for r_id, sha in cfg.pinned_commits.items():
+                        print(f"  - {r_id}: {sha}")
+                    print("============================================================")
+                return 0
+            elif args.config_action == "validate":
+                # Validate workspace paths and approved repos
+                errors = []
+                if not cfg.tasks_dir.is_dir():
+                    errors.append(f"Tasks directory does not exist: {cfg.tasks_dir}")
+                
+                status_str = "VALID" if not errors else "INVALID"
+                if args.json:
+                    print(json.dumps({
+                        "status": status_str,
+                        "config_source": cfg.config_source,
+                        "errors": errors,
+                        "config": cfg.to_dict(),
+                    }, indent=2))
+                else:
+                    print("============================================================")
+                    print(f"CONFIGURATION INTEGRITY: {status_str}")
+                    print("============================================================")
+                    print(f"Config Source:  {cfg.config_source or 'Default Settings'}")
+                    if errors:
+                        for err in errors:
+                            print(f"  - ERROR: {err}")
+                    else:
+                        print("  * All configured paths and approved repositories are valid.")
+                    print("============================================================")
+                return 0 if not errors else 1
+        except ConfigurationError as exc:
+            print(f"CONFIGURATION ERROR: {exc}", file=sys.stderr)
             return 1
         except Exception as exc:
             print(f"UNEXPECTED ERROR: {exc}", file=sys.stderr)

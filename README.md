@@ -240,23 +240,39 @@ pip install -r requirements-ci.txt
 ```
 
 ### Step 3: Run Task Factory CLI Commands
-Run repository intake, repository intelligence AST analysis, feature discovery, and task specification generation directly:
+Run repository intake, repository intelligence AST analysis, feature discovery, task specification generation, and quality validation orchestration directly through the console command `task-factory` (or `python -m task_factory`):
 ```bash
 # 1. Take in an approved repository at an immutable commit
-python -m task_factory intake --repo click --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+task-factory intake --repo click --commit 934813e4d421071a1b3db3973c02fe2721359a6e
 
 # 2. Analyze repository AST, public API surface, and extension points
-python -m task_factory analyze --repo click --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+task-factory analyze --repo click --commit 934813e4d421071a1b3db3973c02fe2721359a6e
 
 # 3. Discover substantive feature development opportunities
-python -m task_factory discover --repo click --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+task-factory discover --repo click --commit 934813e4d421071a1b3db3973c02fe2721359a6e
 
 # 4. Generate structured, evidence-backed task specifications
-python -m task_factory generate-specs --repo click --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+task-factory generate-specs --repo click --commit 934813e4d421071a1b3db3973c02fe2721359a6e
 
 # 5. Generate minimal, reproducible reference implementation patches
-python -m task_factory generate-solutions --repo click --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+task-factory generate-solutions --repo click --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+
+# 6. Generate independent behavioral test suites
+task-factory generate-tests --repo click --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+
+# 7. List and inspect packaged benchmark tasks
+task-factory tasks list
+task-factory tasks info click_option_dependent
+
+# 8. Execute unified quality gates across benchmark tasks
+task-factory validate
+
+# 9. Inspect configuration settings
+task-factory config show
+task-factory config validate
 ```
+
+> **Full Documentation:** For detailed options, exit codes, and configuration schemas, refer to the [CLI Reference Guide](docs/CLI_REFERENCE.md).
 
 > **Note on Task Specification Status:** Task specifications are generated blueprints. They are not verified benchmark tasks and have not passed reference-solution, feature-test, NOP/Oracle, regression, mutation, or blind-solver validation. Those validations occur in subsequent pipeline phases (Phase 5E Reference Solutions, Phase 5F Feature Tests, and Phase 6 Harbor Packaging).
 >

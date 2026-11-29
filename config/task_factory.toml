@@ -1,0 +1,13 @@
+# Coding Task Factory - Project Configuration
+# Precedence: CLI arguments > Project configuration > Default settings
+
+[task_factory]
+workspace_root = "workspace"
+tasks_dir = "tasks"
+intake_dir = "workspace/intake"
+default_repo = "click"
+python_bin = "python"
+timeout_seconds = 180.0
+
+[task_factory.pinned_commits]
+click = "934813e4d421071a1b3db3973c02fe2721359a6e"
