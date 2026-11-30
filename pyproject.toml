@@ -8,11 +8,18 @@ version = "0.1.0"
 description = "RepoMind - Repository Intelligence & Coding Task Factory"
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "pytest>=8.0.0",
+]
 
 [project.optional-dependencies]
 agent = [
     "google-genai>=1.0.0",
+]
+dev = [
+    "pytest>=8.0.0",
+    "ruff>=0.3.0",
+    "mypy>=1.9.0",
 ]
 
 [project.scripts]

@@ -228,11 +228,11 @@ source .venv/bin/activate  # On Linux/macOS
 ```
 *Note on Windows:* If script execution policy or Application Control restricts `.venv\Scripts\Activate.ps1`, you can invoke the virtual environment's Python executable directly:
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements-ci.txt
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 ```
-Otherwise, activate the environment and install dependencies:
+Otherwise, activate the environment and install package dependencies:
 ```bash
-pip install -r requirements-ci.txt
+pip install -e ".[dev]"
 ```
 
 ### Step 3: Run RepoMind Commands

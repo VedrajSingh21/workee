@@ -96,8 +96,11 @@ python -m venv .venv
 # macOS / Linux:
 source .venv/bin/activate
 
-# Install in editable mode
-python -m pip install -e ".[agent]"
+# Install in editable mode (with development and test tooling)
+python -m pip install -e ".[dev]"
+
+# Optional: Install with Gemini AI support
+python -m pip install -e ".[agent,dev]"
 ```
 
 ---
