@@ -51,35 +51,31 @@ Target Repository (Pinned SHA)
 
 ## 3. Current Implementation Status
 
-To maintain technical credibility, all capabilities are explicitly classified into three operational tiers:
+To maintain technical credibility, all capabilities are explicitly classified into operational tiers with precise evidence boundaries:
 
 ### VERIFIED (Implemented, Tested & Empirically Validated)
 - **Repository Intake Engine:** Reusable production service (`src/task_factory/`) for immutable commit checkout, approved repository registry enforcement (`click`, `zod`, `jsoncpp`), strict 40-character hexadecimal commit validation, detached HEAD checkout verification, safe non-destructive workspace handling, atomic provenance emission, and CLI (`task-factory intake`). Validated by a deterministic unit test suite (`tests/unit/`).
 - **Repository AST & Public API Analyzer (Python / Click):** Dedicated structural and API intelligence component (`src/task_factory/analyzers/`) providing standard-library Python AST parsing, symbol visibility resolution corroborated against `click/__init__.py` package exports, inheritance and decorator extraction, test file mapping, 7 cataloged extension points (Option, Parameter, Command, Group, Context, ParamType, OptionParser), prohibited-path assertion, atomic serialization to `workspace/analysis/click/<commit_sha>/analysis.json`, and CLI integration (`task-factory analyze`). Validated with 100% pass rate across dedicated unit tests and verified deterministic byte-for-byte serialization.
-- **Feature Opportunity Discovery Engine (Python / Click):** Deterministic, evidence-backed capability gap discovery pipeline (`src/task_factory/discovery/`) consuming Phase 5A intake provenance and Phase 5B AST analysis. Extracts architectural signals, generates hypotheses, verifies baseline novelty against the clean pinned Click checkout, strictly rejects Candidate 1 overlaps (`CANDIDATE_1_OVERLAP`), already implemented features (`ALREADY_IMPLEMENTED`), cosmetic aliases (`NOT_SUBSTANTIVE`), and unbounded scopes (`UNBOUNDED_IMPLEMENTATION`). Computes an explainable 0–100 ranking score across 6 dimensions, serializes atomic JSON to `workspace/discovery/click/<commit_sha>/opportunities.json`, and integrates via CLI (`task-factory discover`).
-- **Task Specification Generator (Python / Click):** Deterministic blueprint generation engine (`src/task_factory/specification/`) that converts validated Phase 5C feature opportunities into comprehensive, evidence-backed coding task specifications. Features strict input validation and provenance verification, stable fingerprint-based task IDs (zero timestamps, zero randomness), distinctness auditing against Candidate 1 and sibling specifications, and structured Click specification building (problem statements, limitations, expected behavior, requirements, verifiable acceptance criteria, grounded edge cases, scope boundaries, and risk reviews). Serializes atomic JSON to `workspace/task_specs/click/<commit_sha>/task_specs.json` and integrates via CLI (`task-factory generate-specs`). Validated across 130 comprehensive task factory unit tests.
-- **Reference Solution Generator (Python / Click):** Modular engine (`src/task_factory/solutions/`) producing minimal, surgical, reproducible reference implementation patches against the pinned repository baseline (`934813e4d421071a1b3db3973c02fe2721359a6e`). Features pluggable repository adapters (`ClickSolutionAdapter`), strict input provenance validation, prohibited host path assertions, deterministic diff generation via `difflib.unified_diff`, and isolated patch application verification via disposable Git worktrees without touching the baseline intake checkout. Generates solution bundles (`implementation.patch`, `solution.json`, `validation.json`) and run reports (`solutions_report.json`) under `workspace/solutions/click/<commit_sha>/<task_id>/`. Integrates via CLI (`task-factory generate-solutions`). Validated across 175 comprehensive task factory unit tests.
-- **Harbor 0.25.0 CI Smoke Test:** Automated GitHub Actions workflow (`.github/workflows/harbor_smoke_test.yml`) running a containerized Harbor 0.25.0 smoke-test task (`tasks/harbor_smoke_test/`) under Docker with an oracle agent (`harbor_smoke_test__U2EN3eE`), passing with reward `1.0`.
-- **Click Candidate 1 Task Packaging & Remote CI Verification:** Fully packaged Harbor 0.25.x task (`tasks/click_mutually_exclusive_options/`) for Click 8.1.8 declarative `mutually_exclusive` option feature. Includes unified reference patch (`solution/implementation.patch`), 40-test regression and feature suite (`tests/test_mutually_exclusive.py`), zero Harbor lint findings, empirical G1 NOP classification (`API_SURFACE_ABSENCE`: 40 tests fail against unpatched Click baseline with `TypeError: Parameter.__init__() got an unexpected keyword argument 'mutually_exclusive'`), local Python 3.12 test validation (40 feature tests passed and 637 baseline regression tests passed against patched workspace), and containerized remote Harbor 0.25.0 Oracle validation in GitHub Actions (workflow run `46153522871` on `ubuntu-latest` using Docker; tested commit `650a1559d4790a65444e9e53e8aa921221edbaa8`, ancestor of `d8a342b`; trial `click_mutually_exclusive_options__xEM5uyy`; reward `1.0` in both `result.json` and raw verifier `reward.txt`; all 40 tests passed in 0.15s; smoke task Oracle also passed with reward `1.0`).
+- **Feature Opportunity Discovery Engine (Python / Click):** Deterministic, evidence-backed capability gap discovery pipeline (`src/task_factory/discovery/`) consuming Phase 5A intake provenance and Phase 5B AST analysis. Extracts architectural signals, generates hypotheses, verifies baseline novelty against the clean pinned Click checkout, strictly rejects candidate overlaps (`CANDIDATE_1_OVERLAP`), already implemented features (`ALREADY_IMPLEMENTED`), cosmetic aliases (`NOT_SUBSTANTIVE`), and unbounded scopes (`UNBOUNDED_IMPLEMENTATION`). Computes an explainable 0–100 ranking score across 6 dimensions, serializes atomic JSON to `workspace/discovery/click/<commit_sha>/opportunities.json`, and integrates via CLI (`task-factory discover`).
+- **Task Specification Generator (Python / Click):** Deterministic blueprint generation engine (`src/task_factory/specification/`) converting validated feature opportunities into comprehensive coding task specifications. Features strict input validation and provenance verification, stable fingerprint-based task IDs (zero timestamps, zero randomness), distinctness auditing, and structured Click specification building. Serializes atomic JSON to `workspace/task_specs/click/<commit_sha>/task_specs.json` and integrates via CLI (`task-factory generate-specs`). Validated across comprehensive unit tests.
+- **Reference Solution Generator (Python / Click):** Modular engine (`src/task_factory/solutions/`) producing minimal, surgical, reproducible reference implementation patches against the pinned repository baseline (`934813e4d421071a1b3db3973c02fe2721359a6e`). Features pluggable repository adapters (`ClickSolutionAdapter`), strict input provenance validation, prohibited host path assertions, deterministic diff generation via `difflib.unified_diff`, and isolated patch application verification via disposable Git worktrees without touching the baseline intake checkout. Generates solution bundles (`implementation.patch`, `solution.json`, `validation.json`). Integrates via CLI (`task-factory generate-solutions`).
+- **Substantive Benchmark Task Portfolio (5 Packaged Tasks, 86 Feature Tests):**
+  1. `tasks/click_mutually_exclusive_options/`: Declarative `mutually_exclusive` parameter validation across command options (40 pytest-collected feature & regression tests).
+  2. `tasks/click_option_dependent/`: Parameter dependency validation via `depends_on` requiring prerequisite options (12 pytest-collected feature & regression tests).
+  3. `tasks/click_deprecation_metadata/`: Formal `deprecated` parameter lifecycle metadata, warning emissions, and formatted help output (7 pytest-collected feature & regression tests).
+  4. `tasks/click_group_fuzzy_suggestion/`: Intelligent did-you-mean fuzzy command suggestions upon typo invocation on `click.Group` (7 pytest-collected feature & regression tests).
+  5. `tasks/click_duration_type/`: First-class `DurationParamType` supporting ISO-8601, human-friendly compound durations, and unit suffixes converting to `datetime.timedelta` (20 pytest-collected feature & regression tests).
+  *Portfolio Total:* Exactly **86 collected feature tests** across all 5 substantive benchmark packages. All 5 packages pass Harbor linting with zero defects, satisfy all quality validation gates G0–G6 locally, and apply cleanly.
+- **Infrastructure Smoke Test:**
+  - `tasks/harbor_smoke_test/`: Lightweight container verification task packaged under Harbor 0.25.x format to validate Docker environment execution, test harnesses, and verifier scoring independently of substantive benchmark logic.
 - **Workflow Verifier Test Harness:** Dedicated CI test harness (`tests/ci/test_workflow_verifier.py`) providing 31 positive and negative test cases verifying ISO-8601 UTC timestamp ordering, single-directory discovery, and strict reward extraction.
 - **Click 8.1.8 Baseline Reproducibility:** Exact test collection of 650 items (637 passed, 12 skipped, 1 xfailed, 0 failed) verified against pinned commit `934813e4d421071a1b3db3973c02fe2721359a6e` under Python 3.12 (documented in `evidence/baseline.log` and `evidence/baseline_click.json`).
 - **Target Repository Pinning:** Strict repository configuration schema (`config/repository.yaml`) enforcing 40-character commit SHAs, test framework specifications, and environment dependencies.
 
-### ANALYZED (Researched, Specified & Documented)
-- **Click Feature Opportunities:** Source-level architectural analysis of Click 8.1.8 (`03_Feature_Inventory.md`), identifying 4 candidates:
-  - *Candidate 1:* Declarative Mutually Exclusive Options (`click.Option`).
-  - *Candidate 2:* Mutually Inclusive / Dependent Options.
-  - *Candidate 3:* Negatable Flags with Explicit Values.
-  - *Candidate 4:* Deprecation Warning Lifecycle Metadata.
-- **Candidate 1 Technical Specification:** Full architectural specification covering two-tier validation, non-transitive conflict graph semantics, `ParameterSource` presence detection, pre-prompt inspection, and error formatting contracts.
-- **Local Candidate 1 Exploration:** Manual exploration of Candidate 1 conducted in local development workspace (`workspace/click/`, ignored from version control).
-
-### PLANNED (Roadmap Architecture)
-- **Automated Repository Intelligence Engine:** Automatic AST-based parsing and feature opportunity extraction without manual source inspection.
-- **Automated Task Generator Pipeline:** End-to-end automated generation of reference patches, test suites, and task instructions from raw repository commits.
-- **Multi-Repository Adapter Expansion:** Adapters for additional permitted competition repositories beyond Click.
-- **Automated Harbor Packaging Engine:** Command-line exporter transforming verified local task artifacts into distributable Harbor packages.
-- **Operator Metrics Dashboard:** Interactive user interface for inspecting task validation status, gate outcomes, and candidate inventories.
+### SCOPE & CAPABILITY BOUNDARIES
+- **Backend Implementation Focus:** Full static AST analysis, automated opportunity discovery, specification generation, and patch synthesis are currently implemented and verified specifically for Python (`click`). While the intake registry (`src/task_factory/registry.py`) defines target specifications and commit rules for TypeScript (`zod`) and C++ (`jsoncpp`), Zod and JsonCpp are intake-approved targets, not fully supported automated task generation backends.
+- **Offline Provider Characteristics:** The default agent provider (`MOCK`) is a deterministic, offline rule-based action provider designed for reproducible validation and testing without external network calls. It is not an open-ended conversational large language model. Real LLM capabilities (e.g. Gemini) are purely optional and require explicit user configuration (`--enable-llm` and `GEMINI_API_KEY`).
+- **Remote Oracle Execution Evidence:** Tasks 1–4 and the smoke test have completed containerized Oracle validation with verified reward `1.0` in remote GitHub Actions CI. Task 5 (`click_duration_type`) has completed full local validation and Harbor linting, with containerized remote CI Oracle trial integrated in Phase 16.
 
 ---
 
@@ -149,20 +145,12 @@ coding-task-factory/
 │       ├── models.py                   # Data models and commit SHA validation
 │       └── registry.py                 # Centralized approved repository registry
 ├── tasks/
-│   ├── click_mutually_exclusive_options/ # Packaged Click 8.1.8 feature task (Candidate 1)
-│   │   ├── environment/Dockerfile      # Container definition with pinned pytest==8.3.4
-│   │   ├── solution/implementation.patch # Unified reference implementation patch
-│   │   ├── solution/solve.sh           # Oracle reference solution applier
-│   │   ├── tests/test_mutually_exclusive.py # 40-test feature and regression test suite
-│   │   ├── tests/test.sh               # Harbor test verification script
-│   │   ├── instruction.md              # Evaluated agent task instruction
-│   │   └── task.toml                   # Harbor 0.25.x task definition (schema 1.4)
-│   └── harbor_smoke_test/              # Minimal working Harbor 0.25.0 task package
-│       ├── environment/Dockerfile      # Container definition
-│       ├── solution/solve.sh           # Oracle reference solution
-│       ├── tests/test.sh               # Task test verification script
-│       ├── instruction.md              # Task instruction
-│       └── task.toml                   # Harbor task definition
+│   ├── click_mutually_exclusive_options/ # Packaged Click feature task (40 tests, G0-G6 verified)
+│   ├── click_option_dependent/         # Packaged Click feature task (12 tests, G0-G6 verified)
+│   ├── click_deprecation_metadata/     # Packaged Click feature task (7 tests, G0-G6 verified)
+│   ├── click_group_fuzzy_suggestion/   # Packaged Click feature task (7 tests, G0-G6 verified)
+│   ├── click_duration_type/            # Packaged Click feature task (20 tests, G0-G6 verified)
+│   └── harbor_smoke_test/              # Infrastructure container smoke test package
 ├── tests/
 │   ├── ci/
 │   │   └── test_workflow_verifier.py   # 31-case test harness for CI workflow verifier
