@@ -12,7 +12,15 @@ from typing import Callable, List, Optional
 from task_factory.config import TaskFactoryConfig, load_config
 
 from .actions import ActionRegistry, ActionResult
-from .providers import BaseLanguageModelProvider, ChatMessage, ProviderResponse, ToolCall, get_provider
+from .providers import (
+    BaseLanguageModelProvider,
+    ChatMessage,
+    ProviderError,
+    ProviderResponse,
+    ToolCall,
+    extract_context_from_messages,
+    get_provider,
+)
 
 
 @dataclass
@@ -23,10 +31,13 @@ class AgentSession:
     registry: ActionRegistry
     messages: List[ChatMessage] = field(default_factory=list)
     max_tool_rounds: int = 5
+    active_repo: Optional[str] = None
+    last_commit_sha: Optional[str] = None
     system_prompt: str = (
-        "You are the Coding Task Factory conversational agent. "
-        "You help users inspect repositories, discover feature opportunities, "
-        "generate task specifications, solutions, and tests, and validate benchmark tasks. "
+        "You are RepoMind, an intelligent repository engineering and coding task factory agent. "
+        "You help users inspect repositories, analyze code, "
+        "discover feature opportunities, generate benchmark tasks, "
+        "and validate results. "
         "You operate exclusively by invoking registered tools for any factory operations. "
         "Always be concise, precise, and transparent."
     )
@@ -34,6 +45,12 @@ class AgentSession:
     def __post_init__(self):
         if not self.messages:
             self.messages.append(ChatMessage(role="system", content=self.system_prompt))
+        if not self.active_repo:
+            self.active_repo = getattr(self.registry.config, "default_repo", "click")
+        if hasattr(self.provider, "default_repo") and not getattr(self.provider, "default_repo", None):
+            setattr(self.provider, "default_repo", self.active_repo)
+        if hasattr(self.provider, "config"):
+            setattr(self.provider, "config", self.registry.config)
 
     def send_user_message(
         self,
@@ -50,6 +67,17 @@ class AgentSession:
             return "Please provide an instruction or question."
 
         self.messages.append(ChatMessage(role="user", content=clean_input))
+
+        # Update active repository and commit context from conversation history
+        extracted_repo, extracted_commit = extract_context_from_messages(
+            self.messages, default_repo=self.active_repo or "click"
+        )
+        if extracted_repo:
+            self.active_repo = extracted_repo
+            if hasattr(self.provider, "default_repo"):
+                setattr(self.provider, "default_repo", self.active_repo)
+        if extracted_commit:
+            self.last_commit_sha = extracted_commit
 
         tools = self.registry.get_tool_definitions()
         rounds_executed = 0
@@ -188,7 +216,11 @@ def run_agent_repl(
         return 1
 
     registry = ActionRegistry(config=cfg)
-    session = AgentSession(provider=provider, registry=registry)
+    session = AgentSession(
+        provider=provider,
+        registry=registry,
+        active_repo=cfg.default_repo,
+    )
 
     def interactive_confirm(prompt: str) -> bool:
         sys.stdout.write(prompt)
@@ -205,15 +237,22 @@ def run_agent_repl(
         print(reply)
         return 0
 
-    print("============================================================")
-    print("CODING TASK FACTORY: CONVERSATIONAL AGENT")
-    print(f"Provider: {provider_name.upper()} | Model: default | Deterministic Mode")
-    print("Type 'exit', 'quit', or Ctrl+C to exit.")
-    print("============================================================")
+    banner = (
+        "╭──────────────────────────────────────────────╮\n"
+        "│                  RepoMind                    │\n"
+        "│       Repository Intelligence & Task Factory │\n"
+        "╰──────────────────────────────────────────────╯\n\n"
+        "Welcome to RepoMind!\n\n"
+        "I can help you inspect repositories, analyze code,\n"
+        "discover opportunities, generate benchmark tasks,\n"
+        "and validate results.\n\n"
+        "Type 'help' for commands or 'exit' to close.\n"
+    )
+    print(banner)
 
     while True:
         try:
-            sys.stdout.write("\nagent> ")
+            sys.stdout.write("repomind> ")
             sys.stdout.flush()
             user_input = sys.stdin.readline()
             if not user_input:
@@ -221,12 +260,67 @@ def run_agent_repl(
             line = user_input.strip()
             if not line:
                 continue
-            if line.lower() in ("exit", "quit", ":q"):
-                print("Exiting agent session. Goodbye!")
+            lower_line = line.lower()
+            if lower_line in ("exit", "quit", ":q"):
+                print("Exiting RepoMind session. Goodbye!")
                 break
+            if lower_line == "help":
+                help_text = (
+                    "\nRepoMind Interactive Conversational Session Help:\n"
+                    "  You can ask questions or give instructions naturally, for example:\n"
+                    "    - 'inspect repository click'\n"
+                    "    - 'discover feature opportunities for click'\n"
+                    "    - 'list benchmark tasks'\n"
+                    "    - 'show project configuration'\n"
+                    "    - 'validate tasks'\n\n"
+                    "  Built-in REPL Commands:\n"
+                    "    help       Show this help message\n"
+                    "    commands   List all available factory actions\n"
+                    "    status     Display active session and configuration status\n"
+                    "    clear      Clear terminal screen\n"
+                    "    exit/quit  Exit the conversational agent\n\n"
+                    "  Safety Rules:\n"
+                    "    - Any state-modifying action requires explicit confirmation [y/N].\n"
+                    "    - Arbitrary shell execution is strictly disallowed.\n"
+                )
+                print(help_text)
+                continue
+            if lower_line == "commands":
+                commands_text = (
+                    "\nAvailable RepoMind Factory Actions:\n"
+                    "  intake              Clone or fetch approved repository at immutable commit\n"
+                    "  inspect_repository  Static AST code analysis and inventory\n"
+                    "  discover_features   Discover extension points and feature opportunities\n"
+                    "  generate_specs      Generate structured benchmark task specifications\n"
+                    "  generate_solutions  Synthesize minimal reference patch solutions\n"
+                    "  generate_tests      Generate behavioral test suites & Oracle verification\n"
+                    "  validate_tasks      Run comprehensive G0-G6 quality validation gates\n"
+                    "  list_tasks          Inspect packaged benchmark tasks\n"
+                    "  show_configuration  View active project configuration and paths\n"
+                )
+                print(commands_text)
+                continue
+            if lower_line == "status":
+                cfg_src = getattr(cfg, "config_source", None) or "Default Settings"
+                status_text = (
+                    f"\nRepoMind Session Status:\n"
+                    f"  Provider:         {provider_name.upper()}\n"
+                    f"  Config Source:    {cfg_src}\n"
+                    f"  Active Repo:      {session.active_repo}\n"
+                    f"  Default Repo:     {cfg.default_repo}\n"
+                    f"  Intake Dir:       {cfg.intake_dir}\n"
+                    f"  Tasks Dir:        {cfg.tasks_dir}\n"
+                    f"  Messages Count:   {len(session.messages)}\n"
+                )
+                print(status_text)
+                continue
+            if lower_line == "clear":
+                import os
+                os.system("cls" if os.name == "nt" else "clear")
+                continue
 
             reply = session.send_user_message(line, confirm_callback=interactive_confirm)
-            print(f"\n{reply}")
+            print(f"\n{reply}\n")
 
         except KeyboardInterrupt:
             print("\nSession interrupted. Exiting.")

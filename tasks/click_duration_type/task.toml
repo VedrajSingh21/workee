@@ -1,0 +1,27 @@
+schema_version = "1.4"
+version = "1.0"
+artifacts = [
+  "/repo/src/click/types.py",
+  "/repo/src/click/__init__.py"
+]
+
+[task]
+name = "click/duration-type"
+description = "Implement first-class duration and time delta parameter type in Click"
+
+[metadata]
+author_name = "Innodata Track 1 Team"
+author_email = "participant@innodata.com"
+category = "feature"
+difficulty = "medium"
+tags = ["click", "cli", "python", "types", "datetime", "duration"]
+
+[verifier]
+timeout_sec = 180.0
+environment_mode = "separate"
+
+[agent]
+timeout_sec = 300.0
+
+[environment]
+build_timeout_sec = 300.0

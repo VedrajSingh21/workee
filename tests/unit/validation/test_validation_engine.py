@@ -12,14 +12,15 @@ def test_discover_benchmark_tasks_excludes_smoke_test():
     engine = QualityValidationEngine(workspace_root=Path("."))
     tasks = engine.discover_benchmark_tasks()
 
-    # Must find the 4 benchmark tasks and exclude harbor_smoke_test
+    # Must find the 5 benchmark tasks and exclude harbor_smoke_test
     task_ids = [t.task_id for t in tasks]
     assert "harbor_smoke_test" not in task_ids
     assert "click_option_dependent" in task_ids
     assert "click_deprecation_metadata" in task_ids
     assert "click_group_fuzzy_suggestion" in task_ids
     assert "click_mutually_exclusive_options" in task_ids
-    assert len(tasks) == 4
+    assert "click_duration_type" in task_ids
+    assert len(tasks) == 5
 
 
 def test_discover_benchmark_tasks_with_filter():

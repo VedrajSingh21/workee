@@ -1,0 +1,181 @@
+diff --git a/src/click/__init__.py b/src/click/__init__.py
+index 2610d0e..4669120 100644
+--- a/src/click/__init__.py
++++ b/src/click/__init__.py
+@@ -54,6 +54,8 @@ from .termui import unstyle as unstyle
+ from .types import BOOL as BOOL
+ from .types import Choice as Choice
+ from .types import DateTime as DateTime
++from .types import Duration as Duration
++from .types import DURATION as DURATION
+ from .types import File as File
+ from .types import FLOAT as FLOAT
+ from .types import FloatRange as FloatRange
+diff --git a/src/click/types.py b/src/click/types.py
+index a70fd58..f9d3e2c 100644
+--- a/src/click/types.py
++++ b/src/click/types.py
+@@ -2,7 +2,9 @@ import os
+ import stat
+ import sys
+ import typing as t
+-from datetime import datetime
++import re
++from datetime import datetime, timedelta
++from decimal import Decimal
+ from gettext import gettext as _
+ from gettext import ngettext
+ 
+@@ -402,6 +404,145 @@ class DateTime(ParamType):
+         return "DateTime"
+ 
+ 
++ISO_DURATION_RE = re.compile(
++    r"^P(?:(?P<weeks>\d+(?:\.\d+)?)W)?"
++    r"(?:(?P<days>\d+(?:\.\d+)?)D)?"
++    r"(?:T"
++    r"(?:(?P<hours>\d+(?:\.\d+)?)H)?"
++    r"(?:(?P<minutes>\d+(?:\.\d+)?)M)?"
++    r"(?:(?P<seconds>\d+(?:\.\d+)?)S)?"
++    r")?$",
++    re.IGNORECASE,
++)
++
++HUMAN_DURATION_RE = re.compile(
++    r"^(?:(?P<weeks>\d+(?:\.\d+)?)w)?"
++    r"(?:(?P<days>\d+(?:\.\d+)?)d)?"
++    r"(?:(?P<hours>\d+(?:\.\d+)?)h)?"
++    r"(?:(?P<minutes>\d+(?:\.\d+)?)m)?"
++    r"(?:(?P<seconds>\d+(?:\.\d+)?)s)?$",
++    re.IGNORECASE,
++)
++
++
++class Duration(ParamType):
++    """The Duration type converts duration strings into :class:`datetime.timedelta`
++    objects. Supports human-readable formats (e.g. ``'10s'``, ``'5m'``, ``'2h'``,
++    ``'1d'``, ``'1w'``, ``'1h30m'``) and standard ISO-8601 duration expressions
++    (e.g. ``'PT30S'``, ``'PT1H30M'``, ``'P1DT12H'``).
++
++    :param min: Minimum acceptable duration bound.
++    :param max: Maximum acceptable duration bound.
++    """
++
++    name = "duration"
++
++    def __init__(
++        self,
++        min: t.Optional[timedelta] = None,
++        max: t.Optional[timedelta] = None,
++    ) -> None:
++        if min is not None and not isinstance(min, timedelta):
++            raise TypeError("min must be an instance of timedelta")
++        if max is not None and not isinstance(max, timedelta):
++            raise TypeError("max must be an instance of timedelta")
++        if min is not None and max is not None and min > max:
++            raise ValueError("min must be less than or equal to max")
++
++        self.min = min
++        self.max = max
++
++    def to_info_dict(self) -> t.Dict[str, t.Any]:
++        info_dict = super().to_info_dict()
++        info_dict["min"] = self.min.total_seconds() if self.min is not None else None
++        info_dict["max"] = self.max.total_seconds() if self.max is not None else None
++        return info_dict
++
++    def _parse_duration(self, value: str) -> t.Optional[timedelta]:
++        val = value.strip()
++        if not val:
++            return None
++
++        if val.upper().startswith("P"):
++            if "T" in val.upper():
++                t_part = val.upper().split("T", 1)[1]
++                if not t_part or not any(c in t_part for c in "HMS"):
++                    return None
++            m = ISO_DURATION_RE.match(val)
++            if not m or val.upper() in ("P", "PT"):
++                return None
++            gd = m.groupdict()
++            if not any(v is not None for v in gd.values()):
++                return None
++        else:
++            m = HUMAN_DURATION_RE.match(val)
++            if not m:
++                return None
++            gd = m.groupdict()
++            if not any(v is not None for v in gd.values()):
++                return None
++
++        try:
++            micros = Decimal("0")
++            if gd.get("weeks") is not None:
++                micros += Decimal(gd["weeks"]) * Decimal("604800000000")
++            if gd.get("days") is not None:
++                micros += Decimal(gd["days"]) * Decimal("86400000000")
++            if gd.get("hours") is not None:
++                micros += Decimal(gd["hours"]) * Decimal("3600000000")
++            if gd.get("minutes") is not None:
++                micros += Decimal(gd["minutes"]) * Decimal("60000000")
++            if gd.get("seconds") is not None:
++                micros += Decimal(gd["seconds"]) * Decimal("1000000")
++            return timedelta(microseconds=int(round(micros)))
++        except Exception:
++            return None
++
++    def convert(
++        self, value: t.Any, param: t.Optional["Parameter"], ctx: t.Optional["Context"]
++    ) -> t.Any:
++        if isinstance(value, timedelta):
++            delta = value
++        elif isinstance(value, str):
++            converted = self._parse_duration(value)
++            if converted is None:
++                self.fail(
++                    _("{value!r} is not a valid duration.").format(value=value),
++                    param,
++                    ctx,
++                )
++            delta = converted
++        else:
++            self.fail(
++                _("{value!r} is not a valid duration.").format(value=value),
++                param,
++                ctx,
++            )
++
++        if self.min is not None and delta < self.min:
++            self.fail(
++                _("{value!r} is smaller than the minimum valid duration {min}.").format(
++                    value=value, min=self.min
++                ),
++                param,
++                ctx,
++            )
++
++        if self.max is not None and delta > self.max:
++            self.fail(
++                _("{value!r} is larger than the maximum valid duration {max}.").format(
++                    value=value, max=self.max
++                ),
++                param,
++                ctx,
++            )
++
++        return delta
++
++    def __repr__(self) -> str:
++        return "Duration"
++
++
+ class _NumberParamTypeBase(ParamType):
+     _number_class: t.ClassVar[t.Type[t.Any]]
+ 
+@@ -1091,3 +1232,6 @@ BOOL = BoolParamType()
+ 
+ #: A UUID parameter.
+ UUID = UUIDParameterType()
++
++#: A Duration parameter.
++DURATION = Duration()

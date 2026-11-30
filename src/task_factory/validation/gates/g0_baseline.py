@@ -16,7 +16,7 @@ from typing import Any, Dict
 from task_factory.git import get_git_version, is_working_tree_clean, run_git
 
 from ..models import FailureClassification, GateResult, GateState
-from .base import BaseQualityGate, TaskValidationContext
+from .base import BaseQualityGate, TaskValidationContext, build_gate_subprocess_environment
 
 
 class BaselineIntegrityGate(BaseQualityGate):
@@ -144,7 +144,7 @@ class BaselineIntegrityGate(BaseQualityGate):
             "-W",
             "ignore::DeprecationWarning",
         ]
-        env = {**os.environ, "PYTHONPATH": "src"}
+        env = build_gate_subprocess_environment()
         proc = subprocess.run(
             cmd,
             cwd=context.intake_dir,

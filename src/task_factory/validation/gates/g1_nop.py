@@ -20,7 +20,7 @@ from task_factory.git import run_git
 
 from ..models import FailureClassification, GateResult, GateState
 from ..taxonomy import classify_test_failure
-from .base import BaseQualityGate, TaskValidationContext
+from .base import BaseQualityGate, TaskValidationContext, build_gate_subprocess_environment
 
 
 class NopValidationGate(BaseQualityGate):
@@ -101,12 +101,13 @@ class NopValidationGate(BaseQualityGate):
                     "-W",
                     "ignore::DeprecationWarning",
                 ]
+                env = build_gate_subprocess_environment()
                 proc = subprocess.run(
                     cmd,
                     cwd=wt_path,
                     capture_output=True,
                     text=True,
-                    env={**os.environ, "PYTHONPATH": "src"},
+                    env=env,
                     timeout=context.timeout_seconds,
                 )
 
@@ -135,7 +136,7 @@ class NopValidationGate(BaseQualityGate):
                     cwd=wt_path,
                     capture_output=True,
                     text=True,
-                    env={**os.environ, "PYTHONPATH": "src"},
+                    env=env,
                     timeout=context.timeout_seconds,
                 )
                 if reg_proc.returncode != 0:

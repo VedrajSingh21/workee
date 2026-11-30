@@ -12,6 +12,7 @@ name: Harbor 0.25 Smoke Test Runner
       - 'tasks/click_option_dependent/**'
       - 'tasks/click_deprecation_metadata/**'
       - 'tasks/click_group_fuzzy_suggestion/**'
+      - 'tasks/click_duration_type/**'
       - '.github/workflows/harbor_smoke_test.yml'
       - 'tests/ci/**'
       - 'tests/unit/**'
@@ -82,6 +83,10 @@ jobs:
       - name: Lint Click Group Fuzzy Suggestion Task
         run: |
           python -c "from harbor.cli.main import app; import sys; sys.argv=['harbor', 'lint', 'tasks/click_group_fuzzy_suggestion']; app()"
+
+      - name: Lint Click Duration Type Task
+        run: |
+          python -c "from harbor.cli.main import app; import sys; sys.argv=['harbor', 'lint', 'tasks/click_duration_type']; app()"
 
       - name: Execute Oracle Agent on Smoke Test Task
         run: |

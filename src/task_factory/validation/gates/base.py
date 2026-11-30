@@ -5,6 +5,9 @@ Base classes and context definitions for quality gates.
 from __future__ import annotations
 
 import datetime
+import os
+import platform
+import shutil
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -88,4 +91,28 @@ class BaseQualityGate(ABC):
     @abstractmethod
     def run_gate(self, context: TaskValidationContext) -> GateResult:
         """Concrete gate execution logic."""
-        pass
+
+
+def build_gate_subprocess_environment(base_env: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+    """
+    Constructs an explicit, deterministic environment contract for validation subprocesses.
+
+    Invariants:
+    1. Inherits current system environment variables.
+    2. Explicitly sets PYTHONPATH=src for intake / worktree execution.
+    3. On Windows, if a POSIX pager binary ('cat') is available (e.g. in Git's usr/bin),
+       includes it in PATH so upstream external pager execution paths are realistically exercised.
+    4. Ensures non-interactive headless subprocesses have TERM set (defaulting to 'dumb'
+       only when unset), preventing unintended interactive terminal pager fallbacks.
+    """
+    env = dict(base_env if base_env is not None else os.environ)
+    env["PYTHONPATH"] = "src"
+
+    if platform.system() == "Windows" and not shutil.which("cat", path=env.get("PATH")):
+        git_usr_bin = Path(os.environ.get("ProgramFiles", "C:\\Program Files")) / "Git" / "usr" / "bin"
+        if (git_usr_bin / "cat.exe").is_file():
+            cur_path = env.get("PATH", "")
+            env["PATH"] = str(git_usr_bin.resolve()) + os.pathsep + cur_path
+
+    env["TERM"] = env.get("TERM", "dumb")
+    return env

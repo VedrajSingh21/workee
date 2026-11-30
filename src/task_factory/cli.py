@@ -41,16 +41,69 @@ from task_factory.validation import (
 )
 
 
-def build_parser() -> argparse.ArgumentParser:
-    """Constructs the argument parser for task-factory CLI."""
+REPOMIND_VERSION = "0.1.0"
+
+REPOMIND_DESCRIPTION = """
+╭────────────────────────────────────────────────────────────────────────────╮
+│ RepoMind v0.1.0 — Repository Intelligence & Coding Task Factory            │
+╰────────────────────────────────────────────────────────────────────────────╯
+RepoMind is a unified developer tool for static code analysis, feature
+opportunity discovery, specification and solution synthesis, and multi-gate
+benchmark validation. It provides both deterministic direct CLI commands
+and an interactive conversational AI agent interface.
+"""
+
+REPOMIND_EPILOG = """
+PRACTICAL EXAMPLES:
+  # Conversational AI Agent (interactive REPL)
+  repomind
+  repomind chat
+  repomind chat --provider gemini
+
+  # Direct Repository Intake & AST Analysis
+  repomind intake --repo click --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+  repomind analyze --repo click
+  repomind discover --repo click
+
+  # Task Generation & Quality Validation
+  repomind generate-specs --repo click
+  repomind generate-solutions --repo click
+  repomind generate-tests --repo click
+  repomind validate --task click_option_dependent
+
+  # Benchmark Task Operations & Configuration
+  repomind tasks list
+  repomind tasks info click_option_dependent
+  repomind config show
+  repomind config validate
+
+CONFIGURATION & AI PROVIDERS:
+  Configuration file precedence:
+    CLI options > TOML config (config/task_factory.toml or .taskfactory.toml) > Defaults
+
+  Gemini AI Provider setup:
+    $env:GEMINI_API_KEY = "your-gemini-api-key"   # PowerShell
+    export GEMINI_API_KEY="your-gemini-api-key"   # Bash
+    repomind chat --provider gemini
+
+DOCUMENTATION & HELP:
+  Run 'repomind help <command>' or 'repomind <command> --help' for command-specific options.
+  Documentation: docs/CLI_REFERENCE.md | docs/INSTALLATION.md
+"""
+
+
+def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
+    """Constructs the argument parser for RepoMind CLI."""
     parser = argparse.ArgumentParser(
-        prog="task-factory",
-        description="Coding Task Factory - Benchmark Task Engineering Infrastructure",
+        prog=prog,
+        description=REPOMIND_DESCRIPTION,
+        epilog=REPOMIND_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
         "-v", "--version",
         action="version",
-        version="task-factory 0.1.0",
+        version=f"{prog} {REPOMIND_VERSION}",
         help="Show program version number and exit",
     )
     config_parent = argparse.ArgumentParser(add_help=False)
@@ -430,14 +483,40 @@ def build_parser() -> argparse.ArgumentParser:
         help="Output validation status as JSON",
     )
 
-    # agent subcommand (conversational terminal agent)
+    # chat subcommand (conversational terminal agent)
+    chat_parser = subparsers.add_parser(
+        "chat",
+        parents=[config_parent],
+        help="Launch interactive conversational terminal AI agent.",
+        description="Launch conversational terminal AI agent in interactive or single-prompt mode.",
+    )
+    chat_parser.add_argument(
+        "-p",
+        "--prompt",
+        default=None,
+        help="Single-turn prompt to execute without starting interactive session",
+    )
+    chat_parser.add_argument(
+        "--provider",
+        default="mock",
+        choices=["mock", "gemini"],
+        help="Model provider to use (defaults to 'mock')",
+    )
+    chat_parser.add_argument(
+        "--api-key",
+        default=None,
+        help="API key for model provider (optional; defaults to GEMINI_API_KEY env var)",
+    )
+
+    # agent subcommand (backward-compatible alias for chat)
     agent_parser = subparsers.add_parser(
         "agent",
         parents=[config_parent],
-        help="Launch conversational terminal AI agent.",
-        description="Launch conversational terminal AI agent.",
+        help="Backward-compatible alias for 'chat'.",
+        description="Launch conversational terminal AI agent (backward-compatible alias for 'chat').",
     )
     agent_parser.add_argument(
+        "-p",
         "--prompt",
         default=None,
         help="Single-turn prompt to execute without starting interactive session",
@@ -451,18 +530,97 @@ def build_parser() -> argparse.ArgumentParser:
     agent_parser.add_argument(
         "--api-key",
         default=None,
-        help="API key for model provider (optional; defaults to env var)",
+        help="API key for model provider (optional; defaults to GEMINI_API_KEY env var)",
+    )
+
+    # help subcommand
+    help_parser = subparsers.add_parser(
+        "help",
+        help="Display help for RepoMind or a specific command.",
+        description="Display help for RepoMind or a specific command.",
+    )
+    help_parser.add_argument(
+        "subcommand",
+        nargs="?",
+        default=None,
+        help="Command to inspect (e.g. intake, analyze, discover, validate, tasks, config, chat)",
     )
 
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    """CLI execution entry point."""
+    """CLI execution entry point for RepoMind and task-factory."""
     if argv is None:
         argv = sys.argv[1:]
-    parser = build_parser()
+
+    prog = "repomind"
+    if sys.argv and sys.argv[0]:
+        prog_stem = Path(sys.argv[0]).stem.lower()
+        if "task-factory" in prog_stem:
+            prog = "task-factory"
+
+    # Conversational mode default: no arguments provided launches interactive REPL
+    if len(argv) == 0:
+        from task_factory.agent import run_agent_repl
+        try:
+            cfg = load_config()
+        except Exception:
+            cfg = None
+        return run_agent_repl(
+            provider_name="mock",
+            config=cfg,
+        )
+
+    parser = build_parser(prog=prog)
+
+    # Handle 'help' or 'help <subcommand>' explicitly
+    if argv and argv[0] == "help":
+        if len(argv) == 1:
+            parser.print_help()
+            return 0
+        cmd_target = argv[1]
+        subparser_choices = None
+        for action in parser._actions:
+            if isinstance(action, argparse._SubParsersAction):
+                subparser_choices = action.choices
+                break
+        if subparser_choices and cmd_target in subparser_choices:
+            target_parser = subparser_choices[cmd_target]
+            # Handle nested help e.g. "help tasks list" or "help config show"
+            if len(argv) > 2:
+                nested_target = argv[2]
+                for subaction in target_parser._actions:
+                    if isinstance(subaction, argparse._SubParsersAction):
+                        if nested_target in subaction.choices:
+                            subaction.choices[nested_target].print_help()
+                            return 0
+            target_parser.print_help()
+            return 0
+        else:
+            avail = ", ".join(sorted(subparser_choices.keys())) if subparser_choices else "none"
+            print(f"ERROR: Unknown command '{cmd_target}'. Available commands: {avail}", file=sys.stderr)
+            return 1
+
     args = parser.parse_args(argv)
+
+    if args.command == "help":
+        cmd_target = getattr(args, "subcommand", None)
+        if not cmd_target:
+            parser.print_help()
+            return 0
+        subparser_choices = None
+        for action in parser._actions:
+            if isinstance(action, argparse._SubParsersAction):
+                subparser_choices = action.choices
+                break
+        if subparser_choices and cmd_target in subparser_choices:
+            subparser_choices[cmd_target].print_help()
+            return 0
+        else:
+            avail = ", ".join(sorted(subparser_choices.keys())) if subparser_choices else "none"
+            print(f"ERROR: Unknown command '{cmd_target}'. Available commands: {avail}", file=sys.stderr)
+            return 1
 
     cfg_path = getattr(args, "config_path", None)
 
@@ -508,7 +666,11 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 1
-        workspace_dir = Path(args.workspace) if args.workspace else cfg.intake_dir
+        workspace_dir = (
+            Path(args.workspace).resolve()
+            if args.workspace
+            else cfg.intake_dir.resolve()
+        )
         service = RepositoryIntakeService(base_workspace_dir=workspace_dir)
 
         try:
@@ -559,7 +721,11 @@ def main(argv: list[str] | None = None) -> int:
                     "Only 'click' (Python) is supported in Phase 5B."
                 )
 
-            workspace_dir = Path(args.workspace) if args.workspace else cfg.intake_dir
+            workspace_dir = (
+                Path(args.workspace).resolve()
+                if args.workspace
+                else cfg.intake_dir.resolve()
+            )
             checkout_dir = workspace_dir / repo_def.id
 
             # Comprehensive provenance, path safety, and Git state validation via RepositoryIntakeService
@@ -574,9 +740,9 @@ def main(argv: list[str] | None = None) -> int:
             result = analyzer.analyze(checkout_dir=checkout_dir, repo_id=repo_def.id, commit_sha=validated_sha)
 
             output_path = (
-                Path(args.output)
+                Path(args.output).resolve()
                 if args.output
-                else cfg.workspace_root / "analysis" / repo_def.id / validated_sha / "analysis.json"
+                else (cfg.workspace_root / "analysis" / repo_def.id / validated_sha / "analysis.json").resolve()
             )
             write_analysis_result_atomic(output_path, result)
 
@@ -623,7 +789,11 @@ def main(argv: list[str] | None = None) -> int:
                     "Only 'click' (Python) is supported in Phase 5C."
                 )
 
-            workspace_dir = Path(args.workspace) if args.workspace else cfg.intake_dir
+            workspace_dir = (
+                Path(args.workspace).resolve()
+                if args.workspace
+                else cfg.intake_dir.resolve()
+            )
             checkout_dir = workspace_dir / repo_def.id
 
             # Comprehensive provenance and checkout validation
@@ -643,9 +813,9 @@ def main(argv: list[str] | None = None) -> int:
             report = engine.discover(analysis_result)
 
             output_path = (
-                Path(args.output)
+                Path(args.output).resolve()
                 if args.output
-                else cfg.workspace_root / "discovery" / repo_def.id / validated_sha / "opportunities.json"
+                else (cfg.workspace_root / "discovery" / repo_def.id / validated_sha / "opportunities.json").resolve()
             )
             write_discovery_report_atomic(output_path, report, overwrite=args.overwrite)
 
@@ -699,13 +869,17 @@ def main(argv: list[str] | None = None) -> int:
                     "Only 'click' (Python) is supported in Phase 5D."
                 )
 
-            workspace_dir = Path(args.workspace) if args.workspace else cfg.intake_dir
+            workspace_dir = (
+                Path(args.workspace).resolve()
+                if args.workspace
+                else cfg.intake_dir.resolve()
+            )
             checkout_dir = workspace_dir / repo_def.id
 
             discovery_path = (
-                Path(args.discovery)
+                Path(args.discovery).resolve()
                 if args.discovery
-                else cfg.workspace_root / "discovery" / repo_def.id / validated_sha / "opportunities.json"
+                else (cfg.workspace_root / "discovery" / repo_def.id / validated_sha / "opportunities.json").resolve()
             )
 
             # Execute specification engine
@@ -1040,6 +1214,9 @@ def main(argv: list[str] | None = None) -> int:
             else (cfg.workspace_root / "validation" / "validation_report.json").resolve()
         )
 
+        repo_id = getattr(args, "repo", None) or cfg.default_repo
+        commit_target = getattr(args, "commit", None) or cfg.pinned_commits.get(repo_id, "")
+
         try:
             engine = QualityValidationEngine(
                 workspace_root=cfg.workspace_root,
@@ -1047,6 +1224,8 @@ def main(argv: list[str] | None = None) -> int:
                 intake_dir=intake_dir,
                 python_bin=sys.executable if cfg.python_bin == "python" else cfg.python_bin,
                 timeout_seconds=cfg.timeout_seconds,
+                repo_id=repo_id,
+                commit_sha=commit_target,
             )
 
             options = {
@@ -1058,6 +1237,9 @@ def main(argv: list[str] | None = None) -> int:
 
             report = engine.validate_all(task_filter=args.task, options=options)
             write_validation_report_atomic(output_file, report, overwrite=True)
+            if not args.output and repo_id and commit_target:
+                isolated_file = (cfg.workspace_root / "validation" / repo_id / commit_target / "validation_report.json").resolve()
+                write_validation_report_atomic(isolated_file, report, overwrite=True)
 
             if args.json:
                 print(serialize_validation_json(report.to_dict()))
@@ -1198,7 +1380,7 @@ def main(argv: list[str] | None = None) -> int:
                 print("============================================================")
             return 0 if is_valid else 1
 
-    elif args.command == "agent":
+    elif args.command in ("chat", "agent"):
         from task_factory.agent import run_agent_repl
         return run_agent_repl(
             provider_name=args.provider,

@@ -1,13 +1,13 @@
 # Coding Task Factory: Phase 6E & Phase 6F Final Release & Security Audit Report
 
-**Repository:** `VedrajSingh21/coding-task-factory`  
-**Branch:** `main`  
-**Starting Commit SHA (Phase 6D.2):** `8d5b36a657f9de9b7338e218b1d37f2b95e62231`  
-**Verified Phase 6E Commit SHA:** `d2c4f8f8837d726226acc3b17eadd6d9907c0248`  
-**Verified Phase 6F Commit SHA:** `06677be658cc2c956ffcc9962d649ecb46113e3c`  
-**Verified Final CI Run ID:** `46256969713`  
-**Status:** **RELEASE READY (Verified Empirical Evidence)**  
-**Audit Date:** 2026-11-29  
+**Repository:** `VedrajSingh21/coding-task-factory`
+**Branch:** `main`
+**Starting Commit SHA (Phase 6D.2):** `8d5b36a657f9de9b7338e218b1d37f2b95e62231`
+**Verified Phase 6E Commit SHA:** `d2c4f8f8837d726226acc3b17eadd6d9907c0248`
+**Verified Phase 6F Commit SHA:** `06677be658cc2c956ffcc9962d649ecb46113e3c`
+**Verified Final CI Run ID:** `46256969713`
+**Status:** **RELEASE READY (Verified Empirical Evidence)**
+**Audit Date:** 2026-11-29
 
 ---
 
@@ -49,13 +49,13 @@ During Phase 6E, the conversational agent subsystem and provider integration wer
 
 ### A. Gemini System-Instruction Propagation
 - **Defect Identified:** `convert_chat_messages_to_gemini_contents()` previously skipped `system` role messages, leaving them absent from model generation requests.
-- **Remediation:** 
+- **Remediation:**
   - Implemented `extract_gemini_system_instruction(messages)`. System instructions are extracted separately from message history and passed cleanly to the canonical SDK's configuration via `types.GenerateContentConfig(system_instruction=...)`.
   - System messages are excluded from `contents` to prevent role errors, and are passed consistently on both initial turns and multi-round tool cycles.
 
 ### B. Canonical Gemini SDK Policy
 - **Defect Identified:** Redundant and outdated fallback logic targeted legacy `google.generativeai` alongside modern `google.genai`, introducing behavioral divergence risk.
-- **Remediation:** 
+- **Remediation:**
   - Standardized strictly on the canonical `google.genai` SDK.
   - Declared optional dependency `[project.optional-dependencies] agent = ["google-genai>=1.0.0"]` in `pyproject.toml`.
   - Completely removed all legacy `google.generativeai` fallback code paths.

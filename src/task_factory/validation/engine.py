@@ -59,10 +59,14 @@ class QualityValidationEngine:
         intake_dir: Optional[Path] = None,
         python_bin: Optional[str] = None,
         timeout_seconds: Optional[float] = None,
+        repo_id: Optional[str] = None,
+        commit_sha: Optional[str] = None,
     ):
         self.workspace_root = workspace_root.resolve()
         self.tasks_dir = (tasks_dir or (self.workspace_root / "tasks")).resolve()
-        self.intake_dir = (intake_dir or (self.workspace_root / "workspace" / "intake" / "click")).resolve()
+        self.repo_id = repo_id or "click"
+        self.commit_sha = commit_sha or ""
+        self.intake_dir = (intake_dir or (self.workspace_root / "workspace" / "intake" / self.repo_id)).resolve()
         self.python_bin = python_bin or sys.executable
         self.timeout_seconds = float(timeout_seconds) if timeout_seconds is not None else 180.0
 
@@ -287,6 +291,8 @@ class QualityValidationEngine:
         }
 
         environment = {
+            "repository_id": self.repo_id,
+            "commit_sha": self.commit_sha,
             "python_version": platform.python_version(),
             "platform": platform.platform(),
             "git_version": get_git_version(),

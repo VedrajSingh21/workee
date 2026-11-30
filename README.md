@@ -1,6 +1,9 @@
-# Coding Task Factory
+# RepoMind (Coding Task Factory)
 
-A verification-first benchmark task factory framework and prototype for creating and validating real-world coding benchmark tasks from public software repositories.
+A unified repository intelligence, feature discovery, task engineering, and verification-first benchmark task factory framework.
+
+Primary Executable: `repomind`<br>
+Backward-Compatible Alias: `task-factory`
 
 ---
 
@@ -244,41 +247,45 @@ Otherwise, activate the environment and install dependencies:
 pip install -r requirements-ci.txt
 ```
 
-### Step 3: Run Task Factory CLI Commands
-Run repository intake, repository intelligence AST analysis, feature discovery, task specification generation, and quality validation orchestration directly through the console command `task-factory` (or `python -m task_factory.cli`). Commands automatically inherit settings from `config/task_factory.toml` (such as `default_repo`, workspace roots, tasks directories, and execution timeouts), which can be overridden with explicit CLI arguments or `--config-path`:
+### Step 3: Run RepoMind Commands
+Run repository intake, repository intelligence AST analysis, feature discovery, task specification generation, and quality validation orchestration directly through the console command `repomind` (or the backward-compatible alias `task-factory`). Commands automatically inherit settings from `config/task_factory.toml` (such as `default_repo`, workspace roots, tasks directories, and execution timeouts), which can be overridden with explicit CLI arguments or `--config-path`:
 ```bash
+# 0. Conversational Terminal Agent (interactive REPL)
+repomind
+repomind chat
+
 # 1. Take in an approved repository at an immutable commit (repo defaults to configured default_repo)
-task-factory intake --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+repomind intake --commit 934813e4d421071a1b3db3973c02fe2721359a6e
 
 # 2. Analyze repository AST, public API surface, and extension points
-task-factory analyze --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+repomind analyze --commit 934813e4d421071a1b3db3973c02fe2721359a6e
 
 # 3. Discover substantive feature development opportunities
-task-factory discover --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+repomind discover --commit 934813e4d421071a1b3db3973c02fe2721359a6e
 
 # 4. Generate structured, evidence-backed task specifications
-task-factory generate-specs --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+repomind generate-specs --commit 934813e4d421071a1b3db3973c02fe2721359a6e
 
 # 5. Generate minimal, reproducible reference implementation patches
-task-factory generate-solutions --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+repomind generate-solutions --commit 934813e4d421071a1b3db3973c02fe2721359a6e
 
 # 6. Generate independent behavioral test suites
-task-factory generate-tests --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+repomind generate-tests --commit 934813e4d421071a1b3db3973c02fe2721359a6e
 
 # 7. List and inspect packaged benchmark tasks
-task-factory tasks list
-task-factory tasks info click_option_dependent
+repomind tasks list
+repomind tasks info click_option_dependent
 
 # 8. Execute unified quality gates across benchmark tasks
-task-factory validate
+repomind validate
 
 # 9. Inspect and validate configuration settings
-task-factory config show
-task-factory config validate
+repomind config show
+repomind config validate
 
-# 10. Optional: Conversational terminal agent (offline mock or live Gemini)
-task-factory agent
-task-factory agent --prompt "Inspect the Click repository"
+# 10. Self-documenting help system
+repomind --help
+repomind help intake
 ```
 
 > **Full Documentation:** For detailed options, exit codes, and configuration schemas, refer to the [CLI Reference Guide](docs/CLI_REFERENCE.md).

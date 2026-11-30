@@ -296,10 +296,11 @@ class RepositoryIntakeService:
 
         # 3. Path containment: both logical and resolved paths must remain inside base_workspace_dir
         try:
-            checkout_dir.relative_to(self.base_workspace_dir)
             resolved_checkout = checkout_dir.resolve()
             resolved_base = self.base_workspace_dir.resolve()
             resolved_checkout.relative_to(resolved_base)
+            if checkout_dir.is_absolute() and self.base_workspace_dir.is_absolute():
+                checkout_dir.relative_to(self.base_workspace_dir)
         except ValueError:
             raise WorkspaceCollisionError(
                 f"Checkout path {checkout_dir} escapes base workspace directory {self.base_workspace_dir}."

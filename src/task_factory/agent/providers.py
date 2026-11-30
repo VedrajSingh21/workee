@@ -82,6 +82,67 @@ class BaseLanguageModelProvider(ABC):
         pass
 
 
+APPROVED_REPOS = {"click", "jsoncpp", "zod"}
+
+
+def extract_context_from_messages(
+    messages: List[ChatMessage],
+    default_repo: str = "click",
+) -> tuple[str, Optional[str]]:
+    """
+    Extracts the active repository ID and commit SHA by inspecting recent message history.
+    Searches user messages and tool calls backward from the most recent.
+    Prevents cross-repository commit leakage when the user switches repositories.
+    """
+    detected_repo: Optional[str] = None
+    detected_commit: Optional[str] = None
+    repo_msg_index: Optional[int] = None
+    commit_msg_index: Optional[int] = None
+
+    import re
+
+    for rev_idx, msg in enumerate(reversed(messages)):
+        msg_repo: Optional[str] = None
+        msg_commit: Optional[str] = None
+
+        # 1. Check if tool calls in assistant messages had arguments
+        if msg.tool_calls:
+            for tc in msg.tool_calls:
+                if isinstance(tc.arguments, dict):
+                    if not msg_repo and tc.arguments.get("repo_id"):
+                        msg_repo = tc.arguments["repo_id"]
+                    if not msg_commit and tc.arguments.get("commit_sha"):
+                        msg_commit = tc.arguments["commit_sha"]
+
+        # 2. Check text content
+        text = msg.content or ""
+        tokens = re.findall(r"\b[a-zA-Z0-9_-]+\b", text.lower())
+        for r in APPROVED_REPOS:
+            if not msg_repo and r in tokens:
+                msg_repo = r
+
+        # Look for explicit 40-char commit SHA
+        sha_matches = re.findall(r"\b[0-9a-fA-F]{40}\b", text)
+        if not msg_commit and sha_matches:
+            msg_commit = sha_matches[0]
+
+        if not detected_repo and msg_repo:
+            detected_repo = msg_repo
+            repo_msg_index = rev_idx
+
+        if not detected_commit and msg_commit:
+            detected_commit = msg_commit
+            commit_msg_index = rev_idx
+
+    # If the detected commit occurred in a message older than the repository switch,
+    # it belongs to the previous repository and must not bleed across.
+    if detected_repo and detected_commit and repo_msg_index is not None and commit_msg_index is not None:
+        if commit_msg_index > repo_msg_index:
+            detected_commit = None
+
+    return detected_repo or default_repo, detected_commit
+
+
 class MockProvider(BaseLanguageModelProvider):
     """
     Deterministic mock provider for automated tests and offline execution.
@@ -92,9 +153,13 @@ class MockProvider(BaseLanguageModelProvider):
         self,
         scripted_responses: Optional[List[ProviderResponse]] = None,
         custom_rule_matcher: Optional[Callable[[List[ChatMessage]], Optional[ProviderResponse]]] = None,
+        default_repo: str = "click",
+        config: Optional[TaskFactoryConfig] = None,
     ):
         self.scripted_responses: List[ProviderResponse] = scripted_responses or []
         self.custom_rule_matcher = custom_rule_matcher
+        self.default_repo = default_repo
+        self.config = config
         self.call_history: List[List[ChatMessage]] = []
 
     def generate_chat_response(
@@ -113,69 +178,296 @@ class MockProvider(BaseLanguageModelProvider):
         if self.scripted_responses:
             return self.scripted_responses.pop(0)
 
-        # If the last message is from a tool, return conversational summary
+        # If the last message is from a tool, return conversational summary and next stage
         if messages and messages[-1].role == "tool":
             last_tool = messages[-1]
             try:
                 res_data = json.loads(last_tool.content)
                 summary_text = res_data.get("summary", "Tool executed successfully.")
+                action_name = res_data.get("action_name", "")
+                success = res_data.get("success", True)
             except Exception:
                 summary_text = "Tool executed."
-            return ProviderResponse(content=summary_text, tool_calls=[])
+                action_name = ""
+                success = True
 
-        # Default rule-based fallback based on last user message
-        last_msg = messages[-1].content.lower() if messages else ""
+            if not success:
+                return ProviderResponse(
+                    content=f"Operation was not completed: {summary_text}\nPipeline execution stopped to prevent dependent errors.",
+                    tool_calls=[],
+                )
 
-        if "inspect" in last_msg or "inventory" in last_msg or "analyze" in last_msg:
-            return ProviderResponse(
-                content="I will inspect the repository AST and public API inventory.",
-                tool_calls=[ToolCall(call_id="call_inspect", action_name="inspect_repo", arguments={"repo_id": "click"})],
+            if action_name == "get_progress":
+                return ProviderResponse(content=summary_text, tool_calls=[])
+
+            # Recommend next logical stage after successful tool execution
+            repo_id, _ = extract_context_from_messages(messages, default_repo=self.default_repo)
+            next_stage_hint = ""
+            if action_name == "intake_repo":
+                next_stage_hint = f"\n\nStage 1 (Intake) complete! Next recommended stage: Static AST Analysis ('analyze {repo_id}')."
+            elif action_name == "inspect_repo":
+                next_stage_hint = f"\n\nStage 2 (AST Analysis) complete! Next recommended stage: Feature Opportunity Discovery ('discover opportunities for {repo_id}')."
+            elif action_name == "discover_features":
+                next_stage_hint = f"\n\nStage 3 (Discovery) complete! Next recommended stage: Task Specification Generation ('generate specs for {repo_id}')."
+            elif action_name == "generate_specs":
+                next_stage_hint = f"\n\nStage 4 (Specification) complete! Next recommended stage: Reference Solutions & Behavioral Tests ('generate solutions', 'generate tests')."
+            elif action_name == "generate_solutions":
+                next_stage_hint = f"\n\nStage 5 (Reference Solutions) complete! Next recommended stage: Behavioral Test Suite Generation ('generate tests for {repo_id}')."
+            elif action_name == "generate_tests":
+                next_stage_hint = f"\n\nStage 6 (Feature Tests) complete! Next recommended stage: Multi-Gate Quality Validation ('validate tasks')."
+            elif action_name == "validate_tasks":
+                next_stage_hint = "\n\nStage 7 (Quality Validation) complete across benchmark tasks."
+
+            return ProviderResponse(content=f"{summary_text}{next_stage_hint}", tool_calls=[])
+
+        # Analyze latest user message
+        last_msg = messages[-1].content.strip().lower() if messages else ""
+        repo_id, commit_sha = extract_context_from_messages(messages, default_repo=self.default_repo)
+        repo_args: Dict[str, Any] = {"repo_id": repo_id}
+        if commit_sha:
+            repo_args["commit_sha"] = commit_sha
+
+        import re
+
+        # 1. Greetings
+        if re.search(r"^(hi+|hello|hey|greetings|good\s+(morning|afternoon|evening))\b", last_msg):
+            greeting_reply = (
+                "Hello! I am RepoMind, your repository intelligence and coding task factory assistant.\n\n"
+                "I can help you orchestrate the complete benchmark task engineering lifecycle:\n"
+                "  1. Intake: Clone/fetch approved repositories at immutable commits ('intake click')\n"
+                "  2. Analysis: Inspect repository AST and public API surface ('analyze click')\n"
+                "  3. Discovery: Identify feature opportunities and capability gaps ('discover opportunities')\n"
+                "  4. Specifications: Generate structured benchmark task blueprints ('generate specs')\n"
+                "  5. Solutions & Tests: Synthesize reference patches and test suites ('generate solutions', 'generate tests')\n"
+                "  6. Quality Validation: Execute G0–G6 quality gates ('validate tasks')\n"
+                "  7. Inspection: View tasks and active configuration ('list tasks', 'show config')\n\n"
+                f"Active repository context is currently '{repo_id}'. What would you like to do?"
             )
-        elif "discover" in last_msg or "opportunit" in last_msg:
-            return ProviderResponse(
-                content="I will discover feature opportunities against the clean baseline.",
-                tool_calls=[ToolCall(call_id="call_discover", action_name="discover_features", arguments={"repo_id": "click"})],
+            return ProviderResponse(content=greeting_reply, tool_calls=[])
+
+        # 2. General Help / Capabilities
+        if last_msg in ("help", "commands") or "what can you do" in last_msg or "how does this work" in last_msg or "capabilities" in last_msg:
+            capabilities_reply = (
+                "RepoMind Assistant Commands & Capabilities:\n"
+                "  - Repository Intake: 'intake <repo>' or 'checkout <repo>'\n"
+                "  - AST & Public API Inspection: 'analyze <repo>' or 'inspect <repo>'\n"
+                "  - Feature Opportunity Discovery: 'discover opportunities' or 'find gaps'\n"
+                "  - Task Specification Synthesis: 'generate specs for <repo>'\n"
+                "  - Reference Solutions & Tests: 'generate solutions', 'generate tests'\n"
+                "  - Multi-Gate Task Validation: 'validate tasks' or 'run validation'\n"
+                "  - Task Package & Config Inspection: 'list tasks', 'show config'\n"
+                "  - Progress Tracking: 'what is our progress?' (audits real artifacts)\n"
+                "  - Multi-Stage Pipeline: 'analyze <repo> and generate tasks' (executes one valid stage per step)"
             )
-        elif "spec" in last_msg:
+            return ProviderResponse(content=capabilities_reply, tool_calls=[])
+
+        # 3. Multi-Stage Workflow Orchestration
+        is_multi_stage = (
+            ("generate" in last_msg and "task" in last_msg and ("analysis" in last_msg or "analyze" in last_msg or "inspect" in last_msg))
+            or ("complete" in last_msg and ("pipeline" in last_msg or "factory" in last_msg or "workflow" in last_msg))
+            or ("run" in last_msg and ("pipeline" in last_msg or "factory" in last_msg or "workflow" in last_msg))
+            or ("process" in last_msg and ("repo" in last_msg or "repository" in last_msg) and "task" in last_msg)
+        )
+        if is_multi_stage:
+            from task_factory.config import load_config
+            from .progress import evaluate_pipeline_progress
+
+            cfg = self.config or load_config()
+            progress = evaluate_pipeline_progress(cfg, repo_id=repo_id, commit_sha=commit_sha)
+
+            # Advance exactly one stage based on actual artifact completion:
+            s1, s2, s3, s4, s5, s6, s7 = progress.stages
+
+            if s1.status != "DONE":
+                if s1.status == "PENDING":
+                    pipeline_intro = (
+                        f"Starting multi-stage pipeline for '{repo_id}' at commit {commit_sha[:8] if commit_sha else 'pinned'}.\n"
+                        "Prerequisite Check: Stage 1 (Repository Intake) is pending.\n"
+                        f"Executing Stage 1: Intake & Git checkout."
+                    )
+                    return ProviderResponse(
+                        content=pipeline_intro,
+                        tool_calls=[ToolCall(call_id="call_intake", action_name="intake_repo", arguments=repo_args)],
+                    )
+                else:
+                    return ProviderResponse(
+                        content=f"Multi-stage pipeline cannot proceed: Stage 1 (Repository Intake) is invalid: {s1.details}. Please run 'intake {repo_id}' to repair it.",
+                        tool_calls=[],
+                    )
+            elif s2.status != "DONE":
+                if s2.status == "UNSUPPORTED":
+                    return ProviderResponse(
+                        content=f"Multi-stage pipeline stopped: Static AST analysis for repository '{repo_id}' is unsupported.",
+                        tool_calls=[],
+                    )
+                else:
+                    pipeline_intro = (
+                        f"Stage 1 (Intake) is satisfied. Advancing multi-stage pipeline for '{repo_id}'.\n"
+                        "Executing Stage 2: Static AST Code Analysis & Public API inventory."
+                    )
+                    return ProviderResponse(
+                        content=pipeline_intro,
+                        tool_calls=[ToolCall(call_id="call_inspect", action_name="inspect_repo", arguments=repo_args)],
+                    )
+            elif s3.status != "DONE":
+                if s3.status == "UNSUPPORTED":
+                    return ProviderResponse(
+                        content=f"Multi-stage pipeline stopped: Feature discovery for repository '{repo_id}' is unsupported.",
+                        tool_calls=[],
+                    )
+                else:
+                    pipeline_intro = (
+                        f"Stage 2 (AST Analysis) is satisfied. Advancing multi-stage pipeline for '{repo_id}'.\n"
+                        "Executing Stage 3: Feature Opportunity Discovery."
+                    )
+                    return ProviderResponse(
+                        content=pipeline_intro,
+                        tool_calls=[ToolCall(call_id="call_discover", action_name="discover_features", arguments=repo_args)],
+                    )
+            elif s4.status != "DONE":
+                pipeline_intro = (
+                    f"Stage 3 (Discovery) is satisfied. Advancing multi-stage pipeline for '{repo_id}'.\n"
+                    "Executing Stage 4: Task Specification Generation (requires confirmation)."
+                )
+                return ProviderResponse(
+                    content=pipeline_intro,
+                    tool_calls=[ToolCall(call_id="call_specs", action_name="generate_specs", arguments=repo_args)],
+                )
+            elif s5.status != "DONE":
+                pipeline_intro = (
+                    f"Stage 4 (Specifications) is satisfied. Advancing multi-stage pipeline for '{repo_id}'.\n"
+                    "Executing Stage 5: Reference Solution Generation (requires confirmation)."
+                )
+                return ProviderResponse(
+                    content=pipeline_intro,
+                    tool_calls=[ToolCall(call_id="call_sol", action_name="generate_solutions", arguments=repo_args)],
+                )
+            elif s6.status != "DONE":
+                pipeline_intro = (
+                    f"Stage 5 (Solutions) is satisfied. Advancing multi-stage pipeline for '{repo_id}'.\n"
+                    "Executing Stage 6: Feature Test Suite Generation (requires confirmation)."
+                )
+                return ProviderResponse(
+                    content=pipeline_intro,
+                    tool_calls=[ToolCall(call_id="call_tests", action_name="generate_tests", arguments=repo_args)],
+                )
+            elif s7.status != "DONE":
+                pipeline_intro = (
+                    f"Stage 6 (Tests) is satisfied. Advancing multi-stage pipeline for '{repo_id}'.\n"
+                    "Executing Stage 7: Quality Validation Gates (G0–G6)."
+                )
+                return ProviderResponse(
+                    content=pipeline_intro,
+                    tool_calls=[ToolCall(call_id="call_validate", action_name="validate_tasks", arguments={})],
+                )
+            else:
+                return ProviderResponse(
+                    content=(
+                        f"All pipeline stages for '{repo_id}' at commit {commit_sha[:8] if commit_sha else 'pinned'} "
+                        "are already completed and verified! Use 'what is our progress?' or 'tasks list' to inspect deliverables."
+                    ),
+                    tool_calls=[],
+                )
+
+        # 4. Single-Stage Intents with Expanded Vocabulary
+        # A. Intake
+        if "intake" in last_msg or "clone" in last_msg or "fetch" in last_msg or ("checkout" in last_msg and "repo" in last_msg):
             return ProviderResponse(
-                content="I will generate task specifications for accepted opportunities.",
-                tool_calls=[ToolCall(call_id="call_specs", action_name="generate_specs", arguments={"repo_id": "click"})],
+                content=f"I will intake repository '{repo_id}' at its immutable commit.",
+                tool_calls=[ToolCall(call_id="call_intake", action_name="intake_repo", arguments=repo_args)],
             )
-        elif "solution" in last_msg or "patch" in last_msg:
+        # B. AST / Code Analysis
+        elif "inspect" in last_msg or "inventory" in last_msg or "analyze" in last_msg or "analysis" in last_msg or "ast" in last_msg or "public api" in last_msg or "code structure" in last_msg:
             return ProviderResponse(
-                content="I will generate reference implementation patches.",
-                tool_calls=[ToolCall(call_id="call_sol", action_name="generate_solutions", arguments={"repo_id": "click"})],
+                content=f"I will inspect repository '{repo_id}' AST and public API inventory.",
+                tool_calls=[ToolCall(call_id="call_inspect", action_name="inspect_repo", arguments=repo_args)],
             )
-        elif "test" in last_msg and "generate" in last_msg:
+        # C. Feature Discovery
+        elif "discover" in last_msg or "opportunit" in last_msg or "gap" in last_msg or "hypothes" in last_msg or "signals" in last_msg:
             return ProviderResponse(
-                content="I will generate independent behavioral test suites.",
-                tool_calls=[ToolCall(call_id="call_tests", action_name="generate_tests", arguments={"repo_id": "click"})],
+                content=f"I will discover feature opportunities for '{repo_id}' against the clean baseline.",
+                tool_calls=[ToolCall(call_id="call_discover", action_name="discover_features", arguments=repo_args)],
             )
-        elif "validate" in last_msg:
+        # D. Task Specifications
+        elif "spec" in last_msg or "blueprint" in last_msg:
+            return ProviderResponse(
+                content=f"I will generate task specifications for accepted opportunities in '{repo_id}'.",
+                tool_calls=[ToolCall(call_id="call_specs", action_name="generate_specs", arguments=repo_args)],
+            )
+        # E. Reference Solutions
+        elif "solution" in last_msg or "patch" in last_msg or "reference implementation" in last_msg:
+            return ProviderResponse(
+                content=f"I will generate reference implementation patches for '{repo_id}'.",
+                tool_calls=[ToolCall(call_id="call_sol", action_name="generate_solutions", arguments=repo_args)],
+            )
+        # F. Behavioral Tests
+        elif ("test" in last_msg and ("generate" in last_msg or "create" in last_msg or "suite" in last_msg or "oracle" in last_msg or "behavioral" in last_msg)) or "generate-test" in last_msg:
+            return ProviderResponse(
+                content=f"I will generate independent behavioral test suites for '{repo_id}'.",
+                tool_calls=[ToolCall(call_id="call_tests", action_name="generate_tests", arguments=repo_args)],
+            )
+        # G. Failure Diagnostics & Explanations
+        elif ("why" in last_msg and "fail" in last_msg) or "explain failure" in last_msg or "diagnose failure" in last_msg or "diagnostic" in last_msg or "failure" in last_msg:
+            return ProviderResponse(
+                content="I will diagnose the failure and inspect the validation gate results.",
+                tool_calls=[ToolCall(call_id="call_explain", action_name="explain_failure", arguments={})],
+            )
+        # H. Quality Validation
+        elif "validate" in last_msg or "validation" in last_msg or "quality gate" in last_msg or "verify task" in last_msg:
             return ProviderResponse(
                 content="I will execute quality validation across benchmark tasks.",
                 tool_calls=[ToolCall(call_id="call_validate", action_name="validate_tasks", arguments={})],
             )
-        elif "config" in last_msg:
-            return ProviderResponse(
-                content="I will display the current active configuration.",
-                tool_calls=[ToolCall(call_id="call_config", action_name="show_config", arguments={})],
-            )
-        elif "list" in last_msg and "task" in last_msg:
+        # I. Task Listing
+        elif ("list" in last_msg or "show" in last_msg or "view" in last_msg) and "task" in last_msg or "benchmark tasks" in last_msg:
             return ProviderResponse(
                 content="I will list the available benchmark tasks.",
                 tool_calls=[ToolCall(call_id="call_list_tasks", action_name="list_tasks", arguments={})],
             )
-        elif "why" in last_msg and "fail" in last_msg:
+        # J. Configuration
+        elif "config" in last_msg or "settings" in last_msg or "workspace root" in last_msg:
             return ProviderResponse(
-                content="I will explain why the task failed validation.",
-                tool_calls=[ToolCall(call_id="call_explain", action_name="explain_failure", arguments={})],
+                content="I will display the current active configuration.",
+                tool_calls=[ToolCall(call_id="call_config", action_name="show_config", arguments={})],
+            )
+        # K. Progress / Current State
+        elif "progress" in last_msg or "where are we" in last_msg or "current state" in last_msg or "workflow status" in last_msg:
+            return ProviderResponse(
+                content="I will audit actual workspace artifacts and evaluate current pipeline progress.",
+                tool_calls=[ToolCall(call_id="call_progress", action_name="get_progress", arguments=repo_args)],
             )
 
-        return ProviderResponse(
-            content=f"I understand your request. How can I assist you with Coding Task Factory?",
-            tool_calls=[],
+        # 5. Fallback for Unrecognized Input
+        unrecognized_reply = (
+            "I didn't recognize a specific factory command in your request.\n\n"
+            "You can ask me to perform any of the following operations:\n"
+            f"  - Intake a repository: 'intake {repo_id}'\n"
+            f"  - Inspect AST code structure: 'analyze {repo_id}'\n"
+            f"  - Discover feature opportunities: 'discover opportunities for {repo_id}'\n"
+            f"  - Generate task specifications: 'generate specs for {repo_id}'\n"
+            f"  - Generate reference solutions: 'generate solutions for {repo_id}'\n"
+            f"  - Generate feature tests: 'generate tests for {repo_id}'\n"
+            "  - Validate benchmark tasks: 'validate tasks'\n"
+            "  - Check pipeline progress: 'what is our progress?'\n"
+            "  - View active configuration: 'show config'\n"
+            "  - List benchmark tasks: 'list tasks'"
         )
+        return ProviderResponse(content=unrecognized_reply, tool_calls=[])
+
+        # 5. Fallback for Unrecognized Input
+        unrecognized_reply = (
+            "I didn't recognize a specific factory command in your request.\n\n"
+            "You can ask me to perform any of the following operations:\n"
+            f"  - Intake a repository: 'intake {repo_id}'\n"
+            f"  - Statically analyze code: 'analyze {repo_id}' or 'inspect {repo_id}'\n"
+            f"  - Discover feature opportunities: 'discover opportunities for {repo_id}'\n"
+            f"  - Generate task blueprints: 'generate specs for {repo_id}'\n"
+            f"  - Generate reference patches & tests: 'generate solutions', 'generate tests'\n"
+            "  - Validate benchmark tasks: 'validate tasks'\n"
+            "  - Check status or configuration: 'progress', 'list tasks', 'show config'\n"
+            f"  - Run the full pipeline: 'analyze {repo_id} and generate tasks'"
+        )
+        return ProviderResponse(content=unrecognized_reply, tool_calls=[])
 
 
 def convert_tool_definition_to_gemini_declaration(tool_def: ToolDefinition) -> Dict[str, Any]:

@@ -81,3 +81,6 @@ def is_approved_repository(repo_id: str) -> bool:
 def list_approved_repositories() -> list[RepositoryDefinition]:
     """Returns a list of all registered approved repositories."""
     return list(_APPROVED_REPOSITORIES.values())
+
+
+APPROVED_REPOSITORIES = _APPROVED_REPOSITORIES

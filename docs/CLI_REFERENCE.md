@@ -1,41 +1,114 @@
-# Task Factory CLI Reference Guide
+# RepoMind CLI Reference Guide
 
-The `task-factory` command-line interface provides deterministic, local-first workflows for benchmark task generation, packaging, and quality validation.
+**RepoMind** (`repomind`) is a unified repository intelligence, feature discovery, task engineering, and benchmark validation developer tool.
 
-> **Zero Cloud / LLM Independence:**  
-> The `task-factory` CLI operates 100% locally using static analysis, deterministic template generation, and local test runners. It does **not** require any LLM provider, cloud account, remote API key, or graphical interface.
+Primary Command: `repomind`<br>
+Backward-Compatible Alias: `task-factory`
 
 ---
 
-## 1. Installation
+## 1. Product Modes
 
-### Development Environment (pip / uv):
+RepoMind provides two unified interaction modes using the exact same factory engine, configuration, and action registry:
+
+1. **Interactive Conversational Mode:** Launch by typing `repomind` or `repomind chat` to start the interactive AI terminal agent.
+2. **Direct Command Mode:** Execute explicit deterministic subcommands such as `repomind analyze`, `repomind discover`, `repomind validate`.
+
+> **Zero Cloud / LLM Independence for Deterministic Workflows:**
+> All deterministic commands (`intake`, `analyze`, `discover`, `generate-specs`, `generate-solutions`, `generate-tests`, `validate`, `tasks`, `config`) operate 100% locally without requiring any cloud account, LLM API key, or internet connection.
+> The conversational AI agent operates fully offline using the built-in deterministic `mock` provider, with optional Google Gemini integration (`--provider gemini`).
+
+---
+
+## 2. Global Options & Help System
+
+RepoMind features a complete, self-documenting help system accessible without an API key or internet access:
+
 ```bash
-# Clone the repository
-git clone https://github.com/VedrajSingh21/coding-task-factory.git
-cd coding-task-factory
+# Main help (lists all commands, options, and practical examples)
+repomind --help
+repomind -h
+repomind help
 
-# Install in editable mode with console script entry point
-uv pip install -e . --no-deps
-```
+# Command-specific detailed help
+repomind help intake
+repomind help analyze
+repomind help discover
+repomind help validate
+repomind help tasks
+repomind help config
+repomind help chat
 
-Verify that the CLI console script entry point is active:
-```bash
+# Standard flag-based help also fully supported
+repomind validate --help
+repomind chat --help
+
+# Version output
+repomind --version
 task-factory --version
-# Output: task-factory 0.1.0
-
-task-factory --help
 ```
+
+### Global Options:
+- `-h, --help`: Show help text and exit.
+- `-v, --version`: Show program version and exit (`repomind 0.1.0`).
+- `--config-path <path>`: Custom configuration TOML file path (optional; defaults to `config/task_factory.toml` or `.taskfactory.toml`).
 
 ---
 
-## 2. Configuration & Precedence
+## 3. Conversational Mode (`repomind` / `repomind chat`)
 
-`task-factory` evaluates configuration settings with strict, predictable precedence:
+Running `repomind` without arguments, or `repomind chat`, launches the interactive terminal agent session:
+
+```bash
+# Interactive session (offline mock provider)
+repomind
+
+# Interactive session with Gemini
+repomind chat --provider gemini
+
+# Non-interactive single prompt execution
+repomind chat --prompt "inspect repository click"
+```
+
+### Interactive REPL Welcome Interface:
+```text
+╭──────────────────────────────────────────────╮
+│                  RepoMind                    │
+│       Repository Intelligence & Task Factory │
+╰──────────────────────────────────────────────╯
+
+Welcome to RepoMind!
+
+I can help you inspect repositories, analyze code,
+discover opportunities, generate benchmark tasks,
+and validate results.
+
+Type 'help' for commands or 'exit' to close.
+
+repomind>
+```
+
+### Built-in REPL Commands:
+- `help`: Display conversational guidance and session options.
+- `commands`: List all available factory actions and operations.
+- `status`: Display active session state, loaded configuration, and message count.
+- `clear`: Clear the console screen.
+- `exit` or `quit`: Terminate the conversational session.
+
+### Safety & Confirmation Controls:
+- **Confirmation Invariant:** Any state-modifying action (e.g. `generate_specs`, `generate_solutions`, `generate_tests`) requires explicit user confirmation `[y/N]` before execution.
+- **Non-Interactive Protection:** When running single-prompt mode (`--prompt "..."`), actions requiring confirmation fail closed and safely reject execution rather than bypassing approval.
+- **Shell Sandbox:** Arbitrary shell execution through the model is strictly disallowed; the agent only executes tools mapped to registered factory services.
+
+---
+
+## 4. Configuration & Precedence
+
+RepoMind evaluates configuration settings with strict, predictable precedence:
 $$\text{Explicit CLI Arguments} > \text{Project Configuration TOML} > \text{Documented Defaults}$$
 
 ### Configuration Search Order:
-1. `--config-path <path>` (explicit CLI flag; accepted globally before or after subcommands)
+1. `--config-path <path>` (explicit CLI flag; accepted globally)
 2. `.taskfactory.toml` in current working directory
 3. `config/task_factory.toml`
 4. Default built-in settings
@@ -54,169 +127,116 @@ timeout_seconds = 180.0
 click = "934813e4d421071a1b3db3973c02fe2721359a6e"
 ```
 
-### Configuration Field Status:
-| Field | Status | Runtime Operational Consumption |
-| :--- | :--- | :--- |
-| `default_repo` | **Operational** | Default repository ID when `--repo` is omitted across commands |
-| `pinned_commits` | **Operational** | Default repository commit SHA when `--commit` is omitted |
-| `workspace_root` | **Operational** | Base directory for analysis, discovery, specs, solutions, test outputs |
-| `tasks_dir` | **Operational** | Path for benchmark task packages discovery and validation |
-| `intake_dir` | **Operational** | Base checkout directory for intake and worktree validation |
-| `python_bin` | **Operational** | Executable passed to `QualityValidationEngine`, `FeatureTestRunner`, and gate subprocesses |
-| `timeout_seconds` | **Operational** | Subprocess execution timeout passed to `RepositoryIntakeService.intake`, `QualityValidationEngine`, and gates |
-
 ### Inspecting & Validating Configuration:
 ```bash
-# Display resolved configuration
-task-factory config show
+# Display resolved active configuration
+repomind config show
 
-# Output structured JSON
-task-factory config show --json
+# Display configuration as structured JSON
+repomind config show --json
 
-# Validate configuration structure, directory existence, approved repos, commit SHAs, python executable, and timeouts
-task-factory config validate
-
-# Output validation status and any diagnostic errors as JSON
-task-factory config validate --json
+# Validate configuration paths and integrity
+repomind config validate
 ```
 
 ---
 
-## 3. Command Reference
+## 5. Direct Command Reference
 
-All operational commands automatically inherit configured defaults (`default_repo`, `intake_dir`, `workspace_root`, `tasks_dir`, `pinned_commits`, and `timeout_seconds`). Any explicit CLI flag overrides the configuration.
-
-### `task-factory intake`
+### `repomind intake`
 Fetches and clones an approved repository at an immutable Git commit SHA.
 ```bash
+repomind intake --repo click --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+```
+- **Options:** `--repo <id>`, `--commit <sha40>`, `--workspace <dir>`, `--json`.
+
+---
+
+### `repomind analyze`
+Statically inspects repository AST, modules, classes, functions, and extracts public API inventory and extension points.
+```bash
+repomind analyze --repo click --workspace workspace/intake
+```
+- **Options:** `--repo <id>`, `--commit <sha40>`, `--workspace <dir>`, `--output <path>`, `--json`.
+- **Note:** Supports both relative and absolute workspace paths (DEF-01 fix).
+
+---
+
+### `repomind discover`
+Executes heuristic hypothesis testing against repository AST to identify substantive capability gaps and novel feature opportunities.
+```bash
+repomind discover --repo click --workspace workspace/intake --overwrite
+```
+- **Options:** `--repo <id>`, `--commit <sha40>`, `--workspace <dir>`, `--output <path>`, `--overwrite`, `--json`.
+
+---
+
+### `repomind generate-specs`
+Synthesizes structured, evidence-backed task specifications from accepted discovery opportunities.
+```bash
+repomind generate-specs --repo click --workspace workspace/intake --overwrite
+```
+- **Options:** `--repo <id>`, `--commit <sha40>`, `--discovery <path>`, `--workspace <dir>`, `--output <path>`, `--overwrite`, `--json`.
+
+---
+
+### `repomind generate-solutions`
+Synthesizes minimal unified patch reference solutions for validated task specifications.
+```bash
+repomind generate-solutions --repo click --workspace workspace/intake --overwrite
+```
+- **Options:** `--repo <id>`, `--commit <sha40>`, `--spec-path <path>`, `--workspace <dir>`, `--output-dir <path>`, `--overwrite`, `--json`.
+
+---
+
+### `repomind generate-tests`
+Synthesizes independent behavioral test suites and executes NOP (negative baseline) and Oracle (positive patch) empirical verification.
+```bash
+repomind generate-tests --repo click --workspace workspace/intake --overwrite
+```
+- **Options:** `--repo <id>`, `--commit <sha40>`, `--spec-path <path>`, `--solutions-dir <dir>`, `--workspace <dir>`, `--output-dir <path>`, `--overwrite`, `--skip-validation`, `--json`.
+
+---
+
+### `repomind validate`
+Orchestrates multi-gate empirical quality validation across benchmark tasks.
+```bash
+# Validate all benchmark tasks
+repomind validate
+
+# Validate specific task
+repomind validate --task click_option_dependent
+
+# Fast baseline diagnostic mode (DIAGNOSTIC ONLY; never passes G0)
+repomind validate --task click_option_dependent --fast-baseline
+```
+- **Options:** `--task <id>`, `--tasks-dir <dir>`, `--workspace <dir>`, `--output <path>`, `--fast-baseline`, `--skip-baseline-regression`, `--enable-mutation-testing`, `--enable-blind-solver`, `--overwrite`, `--json`.
+
+---
+
+### `repomind tasks`
+List and inspect packaged benchmark tasks.
+```bash
+# List all packaged benchmark tasks
+repomind tasks list
+
+# Inspect detailed metadata and test breakdown for a task
+repomind tasks info click_option_dependent
+```
+- **Options:** `--tasks-dir <dir>`, `--json`.
+
+---
+
+## 6. Backward-Compatibility (`task-factory`)
+
+All commands, subcommands, and flags function identically when invoked via the legacy alias:
+```bash
+task-factory --version
 task-factory intake
-```
-- **Optional:** `--commit <sha40>` (defaults to `config.pinned_commits[repo]`), `--repo <id>` (defaults to `config.default_repo`, e.g. `click`), `--workspace <dir>` (defaults to `config.intake_dir`), `--config-path <path>`, `--json`
-
----
-
-### `task-factory analyze`
-Statically inspects repository AST and extracts public API inventory and extension points.
-```bash
 task-factory analyze
-```
-- **Optional:** `--commit <sha40>` (defaults to `config.pinned_commits[repo]`), `--repo <id>` (defaults to `config.default_repo`), `--workspace <dir>` (defaults to `config.intake_dir`), `--output <path>`, `--config-path <path>`, `--json`
-
----
-
-### `task-factory discover`
-Identifies candidate feature opportunities and capability gaps against the clean baseline.
-```bash
 task-factory discover
-```
-- **Optional:** `--commit <sha40>` (defaults to `config.pinned_commits[repo]`), `--repo <id>` (defaults to `config.default_repo`), `--workspace <dir>` (defaults to `config.intake_dir`), `--output <path>`, `--overwrite`, `--config-path <path>`, `--json`
-
----
-
-### `task-factory generate-specs`
-Translates accepted feature opportunities into structured, evidence-backed task specifications.
-```bash
-task-factory generate-specs
-```
-- **Optional:** `--commit <sha40>` (defaults to `config.pinned_commits[repo]`), `--repo <id>` (defaults to `config.default_repo`), `--workspace <dir>` (defaults to `config.intake_dir`), `--discovery <path>`, `--output <path>`, `--overwrite`, `--config-path <path>`, `--json`
-
----
-
-### `task-factory generate-solutions`
-Generates minimal, surgical reference implementation patches against the pinned repository baseline.
-```bash
-task-factory generate-solutions
-```
-- **Optional:** `--commit <sha40>` (defaults to `config.pinned_commits[repo]`), `--repo <id>` (defaults to `config.default_repo`), `--workspace <dir>` (defaults to `config.intake_dir`), `--spec-path <path>`, `--output-dir <dir>`, `--overwrite`, `--config-path <path>`, `--json`
-
----
-
-### `task-factory generate-tests`
-Builds independent behavioral test suites from validated task specifications.
-```bash
-task-factory generate-tests
-```
-- **Optional:** `--commit <sha40>` (defaults to `config.pinned_commits[repo]`), `--repo <id>` (defaults to `config.default_repo`), `--workspace <dir>` (defaults to `config.intake_dir`), `--spec-path <path>`, `--solutions-dir <dir>`, `--output-dir <dir>`, `--skip-validation`, `--overwrite`, `--config-path <path>`, `--json`
-
----
-
-### `task-factory tasks`
-Lists and inspects packaged benchmark tasks.
-```bash
-# List all discovered benchmark tasks (defaults to config.tasks_dir)
-task-factory tasks list
-
-# Inspect detailed metadata for a task package
-task-factory tasks info click_option_dependent
-
-# Specify custom tasks directory or config path
-task-factory tasks list --tasks-dir custom_tasks --config-path custom.toml
-
-# JSON output
-task-factory tasks list --json
-task-factory tasks info click_option_dependent --json
-```
-
----
-
-### `task-factory validate`
-Executes unified quality gates across benchmark tasks with deterministic fail-closed semantics.
-```bash
-# Execute full quality validation on all benchmark tasks
 task-factory validate
-
-# Validate a specific task package
-task-factory validate --task click_option_dependent
-
-# Diagnostic fast subset (strictly cannot produce an overall task PASS)
-task-factory validate --fast-baseline
-
-# Custom tasks directory or config path
-task-factory validate --tasks-dir custom_tasks --config-path custom.toml
-```
-
-#### Quality Gates Evaluated:
-- **G0 (Baseline Integrity):** Verifies pristine checkout and runs full baseline regression.
-- **G1 (NOP Validation):** Verifies all feature test files fail on unpatched baseline.
-- **G2 (Oracle Validation):** Applies reference patch and verifies 100% of feature tests pass.
-- **G3 (Mutation Testing):** Returns `NOT_RUN` when disabled; fails if enabled without mutation engine.
-- **G4 (Blind Solver Validation):** Returns `NOT_RUN` when disabled; fails if enabled without solver agent.
-- **G5 (Feature Novelty):** AST analysis confirms feature is absent from baseline.
-- **G6 (Task Distinctness):** Confirms distinct symbols, non-trivial test counts ($\ge 3$), and unique patches.
-
----
-
-### `task-factory agent`
-Launches the optional conversational terminal AI agent atop the factory core.
-```bash
-# Launch interactive conversational terminal session (defaults to mock provider)
+task-factory tasks list
+task-factory config show
 task-factory agent
-
-# Execute a single-turn natural language prompt without entering REPL
-task-factory agent --prompt "Inspect the Click repository"
-
-# Connect with live Gemini model provider (requires GEMINI_API_KEY environment variable)
-task-factory agent --provider gemini
 ```
-
-#### Key Capabilities & Safety Controls:
-- **Zero Arbitrary Execution:** Operates strictly via an action registry; the model never executes arbitrary shell commands.
-- **Confirmation Boundary:** Read-only inspections run immediately; state-modifying mutations (`generate_specs`, `generate_solutions`, `generate_tests`) require explicit interactive user confirmation (`[y/N]`).
-- **Non-Interactive Safety:** In single-prompt mode (`--prompt "..."`), mutation operations are safely rejected with a clear explanation rather than automatically approved.
-- **Repeated Tool-Call Cycles:** Supports multi-round autonomous tool calling within a single user turn, continuing until the model responds with plain text or reaches `max_tool_rounds` (default 5).
-- **Infinite Loop Prevention:** `max_tool_rounds: int = 5` strictly caps consecutive function-call rounds and emits an explanatory warning if the model loops without terminating.
-- **Full Gemini History Conversion:** Translates conversation history into standard Gemini `Content` objects containing text, structured `function_call` parts, and structured `function_response` parts rather than flattening into text strings.
-- **Fail-Closed Malformed Call Handling:** Malformed JSON arguments, non-dict parameters, or missing function names are intercepted before execution and reported back as structured tool errors without crashing the session.
-- **Provider Decoupling:** Supports `mock` (deterministic, zero cloud dependence) and `gemini` (canonical `google-genai` SDK with credentials via `GEMINI_API_KEY`).
-- **System Instruction Propagation:** System instructions are passed cleanly via the canonical SDK's `types.GenerateContentConfig(system_instruction=...)` across all initial and multi-round requests.
-- **API Key Protection:** API keys are never leaked in logs, `__repr__`, `__str__`, or exception traces (`***REDACTED***`).
-- **Session Continuity:** Maintains multi-turn conversation context across interactions.
-
----
-
-## 4. Exit Code Semantics
-
-The CLI adheres to strict POSIX exit code conventions:
-- `0`: Success (All operations or mandatory validation gates passed).
-- `1`: Validation Failure, Configuration Error, or Rejected Operation.
-- `2`: Command-line syntax error or invalid argument.
