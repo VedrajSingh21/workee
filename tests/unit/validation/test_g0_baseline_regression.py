@@ -256,7 +256,8 @@ def test_build_gate_subprocess_environment_preserves_explicit_term():
 def test_pager_branch_execution_fidelity():
     """
     Directly tests Click's pager logic under controlled scenarios:
-    1. If a pager (cat) is available, _tempfilepager MUST be called (not _nullpager).
+    1. If a pager (cat) is available, the platform-appropriate pager handler
+       (_tempfilepager on Windows, _pipepager on POSIX/Linux) MUST be called (not _nullpager).
     2. If no pager is available and TERM=dumb, _nullpager MUST be called as a headless fallback.
     """
     import sys
@@ -265,12 +266,14 @@ def test_pager_branch_execution_fidelity():
     import click._termui_impl as t
 
     old_temp = t._tempfilepager
+    old_pipe = t._pipepager
     old_null = t._nullpager
 
     try:
         # Scenario 1: Valid pager available
         called_scenario_1 = []
         t._tempfilepager = lambda g, c, col: (called_scenario_1.append(c), True)[1]
+        t._pipepager = lambda g, c, col: (called_scenario_1.append(c), True)[1]
         t._nullpager = lambda s, g, col: called_scenario_1.append("nullpager")
         t.isatty = lambda x: True
 
@@ -279,18 +282,22 @@ def test_pager_branch_execution_fidelity():
         click.echo_via_pager("test text 1\n")
         assert called_scenario_1 == ["cat"], f"Expected external pager 'cat', got {called_scenario_1}"
 
-        # Scenario 2: Pager missing (which returns None), TERM=dumb
+        # Scenario 2: Pager missing (which returns False), TERM=dumb
         called_scenario_2 = []
         # Return False to simulate command not found
         t._tempfilepager = lambda g, c, col: (called_scenario_2.append(f"tempfile_{c}"), False)[1]
+        t._pipepager = lambda g, c, col: (called_scenario_2.append(f"pipe_{c}"), False)[1]
         t._nullpager = lambda s, g, col: called_scenario_2.append("nullpager")
 
         os.environ["PAGER"] = "nonexistent_pager_xyz"
         os.environ["TERM"] = "dumb"
         click.echo_via_pager("test text 2\n")
-        assert "tempfile_nonexistent_pager_xyz" in called_scenario_2
+        # On Windows Click tries tempfile; on POSIX Click tries pipe
+        expected_attempt = f"tempfile_nonexistent_pager_xyz" if t.WIN else f"pipe_nonexistent_pager_xyz"
+        assert expected_attempt in called_scenario_2
         assert "nullpager" in called_scenario_2
 
     finally:
         t._tempfilepager = old_temp
+        t._pipepager = old_pipe
         t._nullpager = old_null
