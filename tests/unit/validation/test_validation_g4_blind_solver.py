@@ -1167,3 +1167,59 @@ def test_audit_docker_digest_pinning_provenance_redaction_and_max_turns(tmp_path
     assert res_sec.state == GateState.FAIL
     assert res_sec.failure_classification == FailureClassification.INTEGRITY_FAILURE
     assert res_sec.details["g4_outcome"] == "SECURITY_VIOLATION"
+
+
+def test_audit_posix_container_rw_permissions_and_ci_dependencies():
+    """Verifies POSIX UID 65534 rw chmod (0o644->0o666) does not trip false security alerts while unsafe modes still fail."""
+    from task_factory.validation.blind_patch import ManifestEntry
+
+    pre = {
+        "pyproject.toml": ManifestEntry("pyproject.toml", "reg", 42, "abc123", 0o644, 1),
+        "src/click/core.py": ManifestEntry("src/click/core.py", "reg", 10, "oldhash", 0o644, 1),
+        "tests": ManifestEntry("tests", "dir", 0, "", 0o755, 2),
+        "tests/test_base.py": ManifestEntry("tests/test_base.py", "reg", 20, "def456", 0o644, 1),
+    }
+
+    # 1. Pure container rw widening (0o644->0o666, 0o755->0o777) + allowlisted source change passes
+    post_ok = {
+        "pyproject.toml": ManifestEntry("pyproject.toml", "reg", 42, "abc123", 0o666, 1),
+        "src/click/core.py": ManifestEntry("src/click/core.py", "reg", 15, "newhash", 0o666, 1),
+        "tests": ManifestEntry("tests", "dir", 0, "", 0o777, 2),
+        "tests/test_base.py": ManifestEntry("tests/test_base.py", "reg", 20, "def456", 0o666, 1),
+    }
+    mutated = WorkspaceManifestAuditor.audit_post_apply(
+        pre, post_ok, repo_id="click", allow_container_rw_modes=True
+    )
+    assert mutated == ["src/click/core.py"]
+
+    # Default Phase 2 strict mode still flags mode differences unless allow_container_rw_modes=True
+    with pytest.raises(CandidatePatchSecurityError):
+        WorkspaceManifestAuditor.audit_post_apply(pre, post_ok, repo_id="click", allow_container_rw_modes=False)
+
+    # 2. Adding +x or setuid or changing 1 byte in pyproject.toml still fails even with allow_container_rw_modes=True
+    for bad_entry in (
+        ManifestEntry("pyproject.toml", "reg", 42, "abc123", 0o777, 1),   # +x bit added
+        ManifestEntry("pyproject.toml", "reg", 42, "abc123", 0o4666, 1),  # setuid bit added
+        ManifestEntry("pyproject.toml", "reg", 42, "tamper", 0o666, 1),   # content modified
+        ManifestEntry("pyproject.toml", "reg", 42, "abc123", 0o444, 1),   # unrelated mode change
+    ):
+        post_bad = dict(post_ok, **{"pyproject.toml": bad_entry})
+        with pytest.raises(CandidatePatchSecurityError):
+            WorkspaceManifestAuditor.audit_post_apply(
+                pre, post_bad, repo_id="click", allow_container_rw_modes=True
+            )
+
+    # 3. Verify CI test dependencies declare google-genai without making runtime dependencies bloat
+    import tomllib
+
+    req_ci = Path("requirements-ci.txt").read_text(encoding="utf-8")
+    assert "google-genai" in req_ci
+    assert "pytest" in req_ci
+    assert "PyYAML" in req_ci
+
+    pyproj = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+    runtime_deps = pyproj["project"]["dependencies"]
+    dev_deps = pyproj["project"]["optional-dependencies"]["dev"]
+    assert all("google-genai" not in d for d in runtime_deps)
+    assert any("google-genai" in d for d in dev_deps)
+    assert any("PyYAML" in d for d in dev_deps)

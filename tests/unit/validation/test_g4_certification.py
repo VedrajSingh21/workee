@@ -518,3 +518,49 @@ def test_cert_scripts_executable_from_scripts_cwd_without_repo_root_syspath(tmp_
     data = json.loads(proc.stdout)
     assert data["status"] in ("BLOCKED", "FAIL")
     assert data["live_certification_verified"] is False
+
+
+def test_cert_posix_container_chmod_simulation_does_not_fail_phase2a_phase2b(tmp_path: Path, monkeypatch):
+    """Simulates Linux UID 65534 host-mount chmod (0o644->0o666) during Phase 1 on any OS."""
+    import task_factory.validation.blind_patch as bp
+    from task_factory.validation.blind_patch import ManifestEntry
+
+    orig_capture = bp.WorkspaceManifestAuditor.capture_manifest
+
+    def _sim_posix_capture(root: Path) -> Dict[str, ManifestEntry]:
+        manifest = orig_capture(root)
+        if root.name == "blind_ws":
+            return {
+                k: ManifestEntry(
+                    rel_path=v.rel_path,
+                    kind=v.kind,
+                    size=v.size,
+                    sha256=v.sha256,
+                    mode=0o777 if v.kind == "dir" else ((v.mode | 0o666) & 0o777),
+                    nlink=v.nlink,
+                )
+                for k, v in manifest.items()
+            }
+        if root.name == "clean_base":
+            return {
+                k: ManifestEntry(
+                    rel_path=v.rel_path,
+                    kind=v.kind,
+                    size=v.size,
+                    sha256=v.sha256,
+                    mode=0o755 if v.kind == "dir" else 0o644,
+                    nlink=v.nlink,
+                )
+                for k, v in manifest.items()
+            }
+        return manifest
+
+    monkeypatch.setattr(bp.WorkspaceManifestAuditor, "capture_manifest", staticmethod(_sim_posix_capture))
+    df_path, prov_path = _write_approved_dockerfile_and_prov(tmp_path)
+    rep, _ = G4CertificationHarness(
+        workspace_root=tmp_path,
+        dockerfile_path=df_path,
+        provenance_path=prov_path,
+        subproc_run=_make_mock_docker_runner(),
+    ).run()
+    assert rep.checks["phase2a_phase2b_separation"].status == CertificationStatus.PASS

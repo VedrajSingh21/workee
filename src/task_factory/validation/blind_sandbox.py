@@ -37,14 +37,20 @@ def _ensure_container_tree_permissions(path: Path, *, writable: bool) -> None:
         return
     dir_mode = 0o777 if writable else 0o755
     file_mode = 0o666 if writable else 0o644
-    os.chmod(path, dir_mode)
+    if not path.is_symlink():
+        os.chmod(path, dir_mode)
     for dp, dirnames, filenames in os.walk(path, followlinks=False):
         dp_path = Path(dp)
-        os.chmod(dp_path, dir_mode)
+        if not dp_path.is_symlink():
+            os.chmod(dp_path, dir_mode)
         for dn in dirnames:
-            os.chmod(dp_path / dn, dir_mode)
+            sub_dir = dp_path / dn
+            if not sub_dir.is_symlink():
+                os.chmod(sub_dir, dir_mode)
         for fn in filenames:
             fp = dp_path / fn
+            if fp.is_symlink():
+                continue
             cur = os.lstat(fp).st_mode
             exec_bits = cur & 0o111
             os.chmod(fp, file_mode | (exec_bits if writable else (exec_bits & 0o555)))

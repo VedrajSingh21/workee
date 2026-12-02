@@ -392,12 +392,38 @@ class WorkspaceManifestAuditor:
             return rel_path == "src" or rel_path == "src/click" or rel_path.startswith("src/click/")
         return False
 
+    @staticmethod
+    def _is_benign_container_rw_mode_only(pre: ManifestEntry, post: ManifestEntry) -> bool:
+        """
+        Permits ONLY non-executable/non-setuid POSIX permission widening applied by
+        _ensure_container_tree_permissions(..., writable=True) for UID 65534:65534 container access.
+        Content hashes, sizes, link counts, exec bits, and setuid/setgid/sticky bits must remain unchanged.
+        """
+        if pre.kind != post.kind:
+            return False
+        if (post.mode & 0o7000) != 0:
+            return False
+        if pre.kind == "dir":
+            return pre.nlink == post.nlink and post.mode == ((pre.mode | 0o777) & 0o777)
+        if pre.kind == "reg":
+            return (
+                pre.nlink == 1
+                and post.nlink == 1
+                and pre.size == post.size
+                and pre.sha256 == post.sha256
+                and (post.mode & 0o111) == (pre.mode & 0o111)
+                and post.mode == ((pre.mode | 0o666) & 0o777)
+            )
+        return False
+
     @classmethod
     def audit_post_apply(
         cls,
         pre_manifest: Dict[str, ManifestEntry],
         post_manifest: Dict[str, ManifestEntry],
         repo_id: str,
+        *,
+        allow_container_rw_modes: bool = False,
     ) -> List[str]:
         """
         Compares full workspace manifests pre- vs post-patch application.
@@ -424,6 +450,14 @@ class WorkspaceManifestAuditor:
             post = post_manifest.get(rel)
 
             if pre == post:
+                continue
+
+            if (
+                allow_container_rw_modes
+                and pre is not None
+                and post is not None
+                and cls._is_benign_container_rw_mode_only(pre, post)
+            ):
                 continue
 
             # Reject deletions cleanly
@@ -575,7 +609,12 @@ def compute_clean_unified_diff(
                 continue
         filtered_post[rel] = entry
 
-    mutated_paths = WorkspaceManifestAuditor.audit_post_apply(pre_manifest, filtered_post, repo_id=repo_id)
+    mutated_paths = WorkspaceManifestAuditor.audit_post_apply(
+        pre_manifest,
+        filtered_post,
+        repo_id=repo_id,
+        allow_container_rw_modes=True,
+    )
     if not mutated_paths:
         return "", []
 
