@@ -621,3 +621,30 @@ click = "934813e4d421071a1b3db3973c02fe2721359a6e"
             commit_sha="1111111111111111111111111111111111111111",
             timeout=180.0,
         )
+
+
+def test_16_fresh_clone_layout_with_gitkeep_validates_cleanly(tmp_path: Path, monkeypatch, capsys):
+    """16. Fresh clone with tracked workspace/.gitkeep and workspace/intake/.gitkeep validates cleanly."""
+    (tmp_path / "tasks").mkdir()
+    (tmp_path / "workspace" / "intake").mkdir(parents=True)
+    (tmp_path / "workspace" / ".gitkeep").write_text("", encoding="utf-8")
+    (tmp_path / "workspace" / "intake" / ".gitkeep").write_text("", encoding="utf-8")
+    cfg_dir = tmp_path / "config"
+    cfg_dir.mkdir()
+    (cfg_dir / "task_factory.toml").write_text(
+        """
+[task_factory]
+workspace_root = "workspace"
+tasks_dir = "tasks"
+intake_dir = "workspace/intake"
+default_repo = "click"
+""",
+        encoding="utf-8",
+    )
+
+    monkeypatch.chdir(tmp_path)
+    code = main(["config", "validate", "--json"])
+    assert code == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["status"] == "VALID"
+    assert out["errors"] == []
