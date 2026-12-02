@@ -133,6 +133,156 @@ def test_cli_config_validate(capsys):
     captured = capsys.readouterr()
     assert "CONFIGURATION INTEGRITY: VALID" in captured.out
 
+
+def test_cli_validate_enable_mutation_testing_and_default_not_run(tmp_path: Path, capsys, monkeypatch):
+    """Fix 5: Verify --enable-mutation-testing enables G3 and attaches DiffScopedMutationEngine, while default keeps G3 NOT_RUN."""
+    from unittest.mock import patch
+    from task_factory.git import run_git
+    from task_factory.validation.gates.g0_baseline import BaselineIntegrityGate
+    from task_factory.validation.gates.g3_mutation import MutationTestingGate
+    from task_factory.validation.gates.base import TaskValidationContext
+    from task_factory.validation.models import GateState, TaskPackageManifest
+
+    intake_dir = tmp_path / "intake" / "click"
+    (intake_dir / "src" / "click").mkdir(parents=True)
+    (intake_dir / "tests").mkdir(parents=True)
+    (intake_dir / "src" / "click" / "__init__.py").write_text(
+        "from .core import existing\n", encoding="utf-8"
+    )
+    (intake_dir / "src" / "click" / "core.py").write_text(
+        "def existing(x: int) -> int:\n    return x + 1\n", encoding="utf-8"
+    )
+    (intake_dir / "tests" / "test_basic.py").write_text(
+        "from click.core import existing\n\ndef test_existing():\n    assert existing(1) == 2\n",
+        encoding="utf-8",
+    )
+    (intake_dir / "tests" / "test_imports.py").write_text(
+        "import click\n\ndef test_imp():\n    assert hasattr(click, 'existing')\n",
+        encoding="utf-8",
+    )
+    (intake_dir / ".gitignore").write_text("__pycache__/\n*.pyc\n.pytest_cache/\n", encoding="utf-8")
+    run_git(["init", "-b", "main"], cwd=intake_dir)
+    run_git(["config", "user.email", "cli@example.com"], cwd=intake_dir)
+    run_git(["config", "user.name", "CLI Test"], cwd=intake_dir)
+    run_git(["add", "."], cwd=intake_dir)
+    run_git(["commit", "-m", "pinned baseline"], cwd=intake_dir)
+    base_sha = run_git(["rev-parse", "HEAD"], cwd=intake_dir).stdout.strip()
+
+    # Create feature patch against mini Click repo
+    core_p = intake_dir / "src" / "click" / "core.py"
+    orig_core = core_p.read_bytes()
+    core_p.write_text(
+        "def existing(x: int) -> int:\n"
+        "    return x + 1\n\n"
+        "def extra_check(val: int) -> bool:\n"
+        "    if val >= 10:\n"
+        "        return True\n"
+        "    return False\n",
+        encoding="utf-8",
+    )
+    patch_diff = run_git(["diff"], cwd=intake_dir).stdout
+    core_p.write_bytes(orig_core)
+
+    tasks_dir = tmp_path / "tasks"
+    task_dir = tasks_dir / "click_cli_mut_test"
+    (task_dir / "environment").mkdir(parents=True)
+    (task_dir / "solution").mkdir(parents=True)
+    (task_dir / "tests").mkdir(parents=True)
+    (task_dir / "task.toml").write_text(
+        'schema_version = "1.4"\n[task]\nname = "click/cli-mut-test"\ndescription = "CLI mutation test"\n',
+        encoding="utf-8",
+    )
+    (task_dir / "environment" / "Dockerfile").write_text(
+        f"FROM python:3.12-slim\nRUN git checkout {base_sha}\n", encoding="utf-8"
+    )
+    (task_dir / "instruction.md").write_text("Add extra_check(val) returning val >= 10.\n", encoding="utf-8")
+    (task_dir / "solution" / "implementation.patch").write_text(patch_diff, encoding="utf-8")
+    (task_dir / "tests" / "test_extra.py").write_text(
+        "import click.core\n\n"
+        "def test_a():\n"
+        "    assert hasattr(click.core, 'extra_check')\n"
+        "    assert click.core.extra_check(10) is True\n\n"
+        "def test_b():\n"
+        "    assert click.core.extra_check(9) is False\n\n"
+        "def test_c():\n"
+        "    assert click.core.extra_check(100) is True\n",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(BaselineIntegrityGate, "PINNED_CLICK_BASELINE", base_sha)
+
+    # 1. Default validate without --enable-mutation-testing leaves G3 NOT_RUN
+    out_default = tmp_path / "report_default.json"
+    code_default = main([
+        "validate",
+        "--tasks-dir", str(tasks_dir),
+        "--workspace", str(tmp_path / "intake"),
+        "--output", str(out_default),
+    ])
+    capsys.readouterr()
+    assert code_default == 0
+    rep_default = json.loads(out_default.read_text(encoding="utf-8"))
+    g3_default = rep_default["task_results"][0]["gate_results"]["G3"]
+    assert g3_default["state"] == "NOT_RUN"
+
+    # 2. With --enable-mutation-testing: DiffScopedMutationEngine attaches & passes
+    out_mut = tmp_path / "report_mut.json"
+    from task_factory.validation.mutation import DiffScopedMutationEngine
+
+    real_eval = DiffScopedMutationEngine.evaluate
+    eval_calls = []
+
+    def _wrapped(self, context):
+        eval_calls.append(context.task_manifest.task_id)
+        context.options["mutation_reports_dir"] = str(tmp_path / "cli_mut_reports")
+        return real_eval(self, context)
+
+    with patch.object(DiffScopedMutationEngine, "evaluate", new=_wrapped):
+        code_mut = main([
+            "validate",
+            "--task", "click_cli_mut_test",
+            "--tasks-dir", str(tasks_dir),
+            "--workspace", str(tmp_path / "intake"),
+            "--enable-mutation-testing",
+            "--output", str(out_mut),
+        ])
+        captured_mut = capsys.readouterr()
+        assert code_mut == 0, f"CLI failed:\n{captured_mut.out}\n{captured_mut.err}"
+        assert eval_calls == ["click_cli_mut_test"]
+
+    assert code_mut == 0
+    rep_mut = json.loads(out_mut.read_text(encoding="utf-8"))
+    g3_mut = rep_mut["task_results"][0]["gate_results"]["G3"]
+    assert g3_mut["state"] == "PASS"
+    assert g3_mut["metrics"]["mutants_killed"] == g3_mut["metrics"]["score_denominator"]
+    assert "mutation_report_sha256" in g3_mut["metrics"]
+
+    # 3. Missing mutation_engine when enabled fails closed (never false PASS)
+    dummy_manifest = TaskPackageManifest(
+        task_id="click_cli_mut_test",
+        task_dir=str(task_dir),
+        task_name="click/cli-mut-test",
+        schema_version="1.4",
+        base_commit=base_sha,
+        package_hash="h1",
+        patch_hash="h2",
+        test_hash="h3",
+        instruction_word_count=10,
+        test_count=3,
+    )
+    blocked_res = MutationTestingGate().run_gate(
+        TaskValidationContext(
+            task_dir=task_dir,
+            task_manifest=dummy_manifest,
+            intake_dir=intake_dir,
+            workspace_root=tmp_path,
+            python_bin="python",
+            options={"enable_mutation_testing": True, "mutation_engine": None},
+        )
+    )
+    assert blocked_res.state == GateState.BLOCKED
+
+
 def test_cli_validate_enable_blind_solver_fails_closed_without_docker(tmp_path: Path, capsys, monkeypatch):
     """CLI --enable-blind-solver must wire G4, remain NOT_RUN when disabled, and fail closed (BLOCKED -> exit 1) when Docker is unavailable."""
     import shutil

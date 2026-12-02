@@ -61,6 +61,10 @@ class ActionResult:
         }
 
 
+MAX_ARG_STRING_LENGTH = 4096
+MAX_ARG_PAYLOAD_BYTES = 16384
+
+
 class ActionRegistry:
     """
     Central registry of deterministic actions that can be called by the conversational agent.
@@ -90,10 +94,45 @@ class ActionRegistry:
                 parameters_schema={
                     "type": "object",
                     "properties": {
-                        "repo_id": {"type": "string", "description": "Approved repository ID (e.g. 'click')"},
+                        "repo_id": {"type": "string", "description": "Repository ID (e.g. 'click', or current workspace repository; defaults to active repo)"},
                         "commit_sha": {"type": "string", "description": "40-character hexadecimal Git commit SHA"},
                     },
                     "required": ["repo_id"],
+                },
+            ),
+            ToolDefinition(
+                name="inspect_workspace",
+                description="Inspects the current workspace or repository structure, git state, entry points, dependencies, source modules, and tests without modifying any files.",
+                parameters_schema={
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string", "description": "Optional custom workspace path (defaults to current workspace root)"},
+                        "module": {"type": "string", "description": "Optional specific module name or relative file path to inspect in detail"},
+                        "detail_level": {"type": "string", "description": "Detail level ('summary' or 'detailed')"},
+                    },
+                },
+            ),
+            ToolDefinition(
+                name="review_workspace",
+                description="Performs a read-only, evidence-grounded improvement and technical-debt review of the active workspace repository.",
+                parameters_schema={
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string", "description": "Optional custom workspace path"},
+                        "module": {"type": "string", "description": "Optional specific module to review"},
+                    },
+                },
+            ),
+            ToolDefinition(
+                name="query_knowledge",
+                description="Searches RepoMind's layered local knowledge base for verified product, engineering, or repository facts.",
+                parameters_schema={
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string", "description": "Search query string"},
+                        "layer": {"type": "string", "description": "Optional layer filter (product, engineering, repository, domain, user_retained)"},
+                    },
+                    "required": ["query"],
                 },
             ),
             ToolDefinition(
@@ -157,6 +196,7 @@ class ActionRegistry:
                         "fast_baseline": {"type": "boolean", "description": "Run diagnostic fast baseline subset (cannot produce PASS)"},
                         "repo_id": {"type": "string", "description": "Optional repository identifier to isolate validation report"},
                         "commit_sha": {"type": "string", "description": "Optional target commit SHA to isolate validation report"},
+                        "overwrite": {"type": "boolean", "description": "Allow overwriting existing validation_report.json files"},
                     },
                 },
             ),
@@ -172,11 +212,12 @@ class ActionRegistry:
             ),
             ToolDefinition(
                 name="list_tasks",
-                description="Lists packaged benchmark tasks and their metadata.",
+                description="Lists packaged benchmark tasks, or provides detailed inspection for a specific task.",
                 parameters_schema={
                     "type": "object",
                     "properties": {
                         "tasks_dir": {"type": "string", "description": "Optional custom tasks directory path"},
+                        "task_name": {"type": "string", "description": "Optional specific task ID or name to inspect in detail"},
                     },
                 },
             ),
@@ -204,14 +245,36 @@ class ActionRegistry:
             ),
         ]
 
-    def requires_confirmation(self, action_name: str) -> bool:
+    def _validation_report_targets(self, args: Dict[str, Any]) -> tuple[Path, Path]:
+        """Returns global and isolated validation_report.json target paths."""
+        repo_id, commit_sha = self._resolve_repo_and_sha(args)
+        output_file = (self.config.workspace_root / "validation" / "validation_report.json").resolve()
+        isolated_file = (self.config.workspace_root / "validation" / repo_id / commit_sha / "validation_report.json").resolve()
+        return output_file, isolated_file
+
+    def has_existing_validation_report(self, args: Optional[Dict[str, Any]] = None) -> bool:
+        """Returns True if any target validation_report.json already exists on disk."""
+        try:
+            output_file, isolated_file = self._validation_report_targets(args or {})
+            return output_file.exists() or isolated_file.exists()
+        except Exception:
+            fallback_output = (self.config.workspace_root / "validation" / "validation_report.json").resolve()
+            return fallback_output.exists()
+
+    def requires_confirmation(self, action_name: str, arguments: Optional[Dict[str, Any]] = None) -> bool:
         """Determines if an action modifies state and requires explicit confirmation."""
-        return action_name in (
+        if action_name in (
             "intake_repo",
             "generate_specs",
             "generate_solutions",
             "generate_tests",
-        )
+        ):
+            return True
+        if action_name == "validate_tasks":
+            if isinstance(arguments, dict) and bool(arguments.get("overwrite", False)):
+                return True
+            return self.has_existing_validation_report(arguments)
+        return False
 
     def execute_action(self, action_name: str, arguments: Dict[str, Any]) -> ActionResult:
         """Executes the requested action deterministically using core factory engines."""
@@ -275,7 +338,18 @@ class ActionRegistry:
             )
 
     def _validate_arguments_against_schema(self, schema: Dict[str, Any], arguments: Dict[str, Any]) -> Optional[str]:
-        """Validates arguments against required keys, unexpected keys, and types."""
+        """Validates arguments against required keys, unexpected keys, bounded payload sizes, and types."""
+        # 1. Total payload size check
+        try:
+            payload_str = json.dumps(arguments)
+            if len(payload_str.encode("utf-8")) > MAX_ARG_PAYLOAD_BYTES:
+                return (
+                    f"Total argument payload size ({len(payload_str.encode('utf-8'))} bytes) "
+                    f"exceeds maximum allowed limit of {MAX_ARG_PAYLOAD_BYTES} bytes."
+                )
+        except Exception as exc:
+            return f"Failed to serialize arguments for size validation: {exc}"
+
         required = schema.get("required", [])
         for req in required:
             if req not in arguments:
@@ -288,8 +362,14 @@ class ActionRegistry:
 
         for key, val in arguments.items():
             expected_type = properties[key].get("type")
-            if expected_type == "string" and not isinstance(val, str):
-                return f"Argument '{key}' must be a string, got {type(val).__name__}"
+            if expected_type == "string":
+                if not isinstance(val, str):
+                    return f"Argument '{key}' must be a string, got {type(val).__name__}"
+                if len(val) > MAX_ARG_STRING_LENGTH:
+                    return (
+                        f"Argument '{key}' length ({len(val)} chars) "
+                        f"exceeds maximum allowed length of {MAX_ARG_STRING_LENGTH} characters."
+                    )
             elif expected_type == "boolean" and not isinstance(val, bool):
                 return f"Argument '{key}' must be a boolean, got {type(val).__name__}"
             elif expected_type == "integer" and (not isinstance(val, int) or isinstance(val, bool)):
@@ -349,9 +429,197 @@ class ActionRegistry:
             },
         )
 
+    def _resolve_permitted_workspace_path(self, custom_path: Optional[str]) -> Path:
+        """
+        Resolves an optional workspace path while enforcing strict confinement to the
+        active workspace root or its active Git repository root. Rejects '..' traversal,
+        external absolute paths, and symlinks resolving outside permitted boundaries.
+        """
+        ws_base = self.config.workspace_root.resolve()
+        if not custom_path:
+            return ws_base
+
+        raw_str = str(custom_path).strip()
+        if not raw_str:
+            return ws_base
+
+        if "\x00" in raw_str:
+            raise ActionExecutionError("Invalid workspace path: contains null byte.")
+
+        from task_factory.agent.repo_intelligence import _find_git_root
+
+        git_root = _find_git_root(ws_base)
+        permitted_roots = [ws_base]
+        if git_root is not None:
+            resolved_git = git_root.resolve()
+            if resolved_git not in permitted_roots:
+                permitted_roots.append(resolved_git)
+
+        def _is_within_permitted(candidate: Path) -> bool:
+            for root in permitted_roots:
+                try:
+                    candidate.relative_to(root)
+                    return True
+                except ValueError:
+                    continue
+            return False
+
+        raw_path = Path(raw_str)
+        candidate_unvalidated = raw_path if raw_path.is_absolute() else (ws_base / raw_path)
+
+        # Resolve symlinks and '..' segments and enforce boundary BEFORE existence checks
+        resolved_target = candidate_unvalidated.resolve(strict=False)
+        if not _is_within_permitted(resolved_target):
+            raise ActionExecutionError(
+                f"Access denied: path '{custom_path}' resolves outside the permitted workspace boundary ({ws_base})."
+            )
+
+        # Also inspect path prefixes for any symlink component resolving outside permitted boundaries
+        curr_check = candidate_unvalidated
+        for ancestor in (curr_check, *curr_check.parents):
+            if ancestor in permitted_roots:
+                break
+            if ancestor.is_symlink() and not _is_within_permitted(ancestor.resolve(strict=False)):
+                raise ActionExecutionError(
+                    f"Access denied: symlink path '{custom_path}' escapes the permitted workspace boundary ({ws_base})."
+                )
+
+        if not resolved_target.exists():
+            raise ActionExecutionError(f"Workspace path does not exist: {resolved_target}")
+
+        return resolved_target
+
+    def _action_inspect_workspace(self, args: Dict[str, Any]) -> ActionResult:
+        from task_factory.agent.repo_intelligence import get_or_build_repository_index
+        from task_factory.agent.workspace import inspect_workspace_architecture
+
+        ws_root = self._resolve_permitted_workspace_path(args.get("path"))
+
+        data = inspect_workspace_architecture(workspace_root=ws_root)
+        target_mod = args.get("module")
+        if target_mod:
+            idx = get_or_build_repository_index(workspace_root=ws_root)
+            mod_summary = idx.find_module(str(target_mod))
+            if mod_summary is None:
+                return ActionResult(
+                    action_name="inspect_workspace",
+                    success=False,
+                    summary=f"Module '{target_mod}' was not found in repository '{idx.repo_name}'.",
+                    data={"available_modules": [m.rel_path for m in idx.modules[:20]]},
+                    error=f"Module '{target_mod}' not found.",
+                )
+            related_tests = idx.find_related_tests(mod_summary)
+            data["module_detail"] = mod_summary.to_dict()
+            data["module_related_tests"] = related_tests
+            summary = (
+                f"Module '{mod_summary.rel_path}' ({mod_summary.lines} lines): "
+                f"{len(mod_summary.classes)} classes ({', '.join(mod_summary.classes[:5]) or 'none'}), "
+                f"{len(mod_summary.functions)} functions; {len(related_tests)} matching test file(s)."
+            )
+            return ActionResult(action_name="inspect_workspace", success=True, summary=summary, data=data)
+
+        summary = data.get("summary", "Workspace inspected.")
+        return ActionResult(
+            action_name="inspect_workspace",
+            success=True,
+            summary=summary,
+            data=data,
+        )
+
+    def _action_review_workspace(self, args: Dict[str, Any]) -> ActionResult:
+        from task_factory.agent.repo_intelligence import analyze_repository_improvements, get_or_build_repository_index
+
+        ws_root = self._resolve_permitted_workspace_path(args.get("path"))
+
+        idx = get_or_build_repository_index(workspace_root=ws_root)
+        review = analyze_repository_improvements(idx)
+        target_mod = args.get("module")
+        if target_mod:
+            mod_summary = idx.find_module(str(target_mod))
+            if mod_summary is None:
+                return ActionResult(
+                    action_name="review_workspace",
+                    success=False,
+                    summary=f"Module '{target_mod}' not found in '{idx.repo_name}'.",
+                    data={},
+                    error=f"Module '{target_mod}' not found.",
+                )
+            related_tests = idx.find_related_tests(mod_summary)
+            mod_findings = [
+                f for f in review["findings"]
+                if mod_summary.rel_path in f["location"] or mod_summary.rel_path in f["evidence"]
+            ]
+            review["focused_module"] = mod_summary.to_dict()
+            review["focused_module_tests"] = related_tests
+            review["focused_findings"] = mod_findings
+            summary = (
+                f"Read-only review of module '{mod_summary.rel_path}' ({mod_summary.lines} lines): "
+                f"{len(mod_findings)} targeted finding(s), {len(related_tests)} matching test file(s)."
+            )
+            return ActionResult(action_name="review_workspace", success=True, summary=summary, data=review)
+
+        return ActionResult(
+            action_name="review_workspace",
+            success=True,
+            summary=review["summary"],
+            data=review,
+        )
+
+    def _action_query_knowledge(self, args: Dict[str, Any]) -> ActionResult:
+        from task_factory.agent.knowledge import get_knowledge_base
+        from task_factory.agent.knowledge_models import KnowledgeLayer
+        from task_factory.agent.retrieval import ContextRetriever
+        from task_factory.agent.workspace import detect_workspace
+
+        query = str(args.get("query", "")).strip()
+        if not query:
+            raise ActionExecutionError("Query string cannot be empty.")
+
+        layer_arg = args.get("layer")
+        layer_enum: Optional[KnowledgeLayer] = None
+        if layer_arg:
+            try:
+                layer_enum = KnowledgeLayer(str(layer_arg).strip().lower())
+            except ValueError as exc:
+                raise ActionExecutionError(f"Invalid knowledge layer '{layer_arg}'.") from exc
+
+        kb = get_knowledge_base()
+        retriever = ContextRetriever(knowledge_base=kb, workspace_context=detect_workspace(self.config.workspace_root))
+        result = retriever.retrieve(query=query, layer_filter=layer_enum)
+        entries_out = [e.to_dict() for e in result.diagnostics.selected_entries]
+        summary = f"Retrieved {len(entries_out)} knowledge record(s) (confidence: {result.diagnostics.retrieval_confidence})."
+        return ActionResult(
+            action_name="query_knowledge",
+            success=True,
+            summary=summary,
+            data={
+                "entries": entries_out,
+                "context_text": result.context_text,
+                "diagnostics": result.diagnostics.to_dict(),
+            },
+        )
+
     def _action_inspect_repo(self, args: Dict[str, Any]) -> ActionResult:
-        repo_id, commit_sha = self._resolve_repo_and_sha(args)
-        repo_def = get_approved_repository(repo_id)
+        repo_id = args.get("repo_id") or self.config.default_repo
+        commit_sha = args.get("commit_sha") or self.config.pinned_commits.get(repo_id, "")
+
+        # Check if repo_id refers to the active workspace repository
+        from task_factory.agent.workspace import detect_workspace, inspect_workspace_architecture
+        ws = detect_workspace(self.config.workspace_root)
+        if repo_id.lower() in ("current", "workspace", "local", ws.repo_name.lower()):
+            ws_data = inspect_workspace_architecture(self.config.workspace_root)
+            return ActionResult(
+                action_name="inspect_repo",
+                success=True,
+                summary=f"Active workspace repository '{ws.repo_name}' inspected: {ws_data.get('summary', '')}",
+                data=ws_data,
+            )
+
+        try:
+            repo_def = get_approved_repository(repo_id)
+        except Exception:
+            raise ActionExecutionError(f"Repository '{repo_id}' is not an approved intake repository nor the active workspace repository.")
+
         if repo_def.id != "click":
             raise ActionExecutionError(f"Inspection for '{repo_def.id}' is not yet implemented.")
 
@@ -519,6 +787,15 @@ class ActionRegistry:
         repo_id, commit_sha = self._resolve_repo_and_sha(args)
         task_filter = args.get("task_filter")
         fast_baseline = args.get("fast_baseline", False)
+        allow_overwrite = bool(args.get("overwrite", False))
+
+        output_file, isolated_file = self._validation_report_targets(args)
+        existing_reports = [p for p in (output_file, isolated_file) if p.exists()]
+        if existing_reports and not allow_overwrite:
+            existing_str = ", ".join(str(p) for p in existing_reports)
+            raise ActionExecutionError(
+                f"Refusing to overwrite existing validation report(s) ({existing_str}) without explicit confirmation or overwrite=True."
+            )
 
         engine = QualityValidationEngine(
             workspace_root=self.config.workspace_root,
@@ -536,12 +813,10 @@ class ActionRegistry:
         )
 
         # 1. Write backward-compatible global validation report
-        output_file = (self.config.workspace_root / "validation" / "validation_report.json").resolve()
-        write_validation_report_atomic(output_file, report, overwrite=True)
+        write_validation_report_atomic(output_file, report, overwrite=allow_overwrite)
 
         # 2. Write isolated per-repository and per-commit validation report
-        isolated_file = (self.config.workspace_root / "validation" / repo_id / commit_sha / "validation_report.json").resolve()
-        write_validation_report_atomic(isolated_file, report, overwrite=True)
+        write_validation_report_atomic(isolated_file, report, overwrite=allow_overwrite)
 
         status = report.summary.get("overall_status", "UNKNOWN")
         passed = report.summary.get("passed_tasks_count", 0)
@@ -610,10 +885,41 @@ class ActionRegistry:
         else:
             tasks_dir = self.config.tasks_dir.resolve()
 
+        task_name = args.get("task_name")
         engine = QualityValidationEngine(workspace_root=self.config.workspace_root, tasks_dir=tasks_dir)
-        manifests = engine.discover_benchmark_tasks()
 
-        summary = f"Discovered {len(manifests)} benchmark task packages in {tasks_dir}."
+        if task_name:
+            manifests = engine.discover_benchmark_tasks(task_filter=task_name)
+            if not manifests:
+                all_tasks = [m.task_id for m in engine.discover_benchmark_tasks()]
+                return ActionResult(
+                    action_name="list_tasks",
+                    success=False,
+                    summary=f"Benchmark task '{task_name}' not found. Available tasks: {', '.join(all_tasks)}.",
+                    data={"task_name": task_name, "available_tasks": all_tasks},
+                    error=f"Task '{task_name}' not found.",
+                )
+            m = manifests[0]
+            summary = (
+                f"Benchmark Task: {m.task_id}\n"
+                f"  Name:                   {m.task_name}\n"
+                f"  Directory:              {m.task_dir}\n"
+                f"  Schema Version:         {m.schema_version}\n"
+                f"  Base Commit:            {m.base_commit[:16]}...\n"
+                f"  Test Count:             {m.test_count} tests ({', '.join(f'{k}: {v}' for k, v in m.per_file_test_counts.items())})\n"
+                f"  Instruction Words:      {m.instruction_word_count}\n"
+                f"  Package Hash:           {m.package_hash[:16]}..."
+            )
+            return ActionResult(
+                action_name="list_tasks",
+                success=True,
+                summary=summary,
+                data={"task": m.to_dict()},
+            )
+
+        manifests = engine.discover_benchmark_tasks()
+        task_lines = [f"  * {m.task_id} ({m.test_count} tests): {m.task_name}" for m in manifests]
+        summary = f"Discovered {len(manifests)} benchmark task packages in {tasks_dir}:\n" + "\n".join(task_lines)
         return ActionResult(
             action_name="list_tasks",
             success=True,

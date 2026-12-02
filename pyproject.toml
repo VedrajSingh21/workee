@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "coding-task-factory"
 version = "0.1.0"
-description = "RepoMind - Repository Intelligence & Coding Task Factory"
+description = "Workee - Repository Intelligence & Coding Task Factory"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -25,6 +25,7 @@ dev = [
 ]
 
 [project.scripts]
+workee = "task_factory.cli:main"
 repomind = "task_factory.cli:main"
 task-factory = "task_factory.cli:main"
 

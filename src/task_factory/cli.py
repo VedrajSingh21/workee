@@ -46,12 +46,12 @@ REPOMIND_VERSION = "0.1.0"
 
 REPOMIND_DESCRIPTION = """
 ╭────────────────────────────────────────────────────────────────────────────╮
-│ RepoMind v0.1.0 — Repository Intelligence & Coding Task Factory            │
+│ Workee (RepoMind v0.1.0) — Repository Intelligence & Coding Task Factory   │
 ╰────────────────────────────────────────────────────────────────────────────╯
-RepoMind is a unified developer tool for static code analysis, feature
-opportunity discovery, specification and solution synthesis, and multi-gate
-benchmark validation. It provides both deterministic direct CLI commands
-and an interactive conversational AI agent interface.
+Workee (RepoMind) is a unified developer tool for static code analysis,
+feature opportunity discovery, specification and solution synthesis, and
+multi-gate benchmark validation. It provides both deterministic direct CLI
+commands and an interactive conversational AI agent interface.
 """
 
 REPOMIND_EPILOG = """
@@ -392,7 +392,7 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     validate_parser.add_argument(
         "--enable-mutation-testing",
         action="store_true",
-        help="Enable mutation testing gate G3 (must fail if no mutation engine is present)",
+        help="Enable diff-scoped G3 mutation testing gate using DiffScopedMutationEngine",
     )
     validate_parser.add_argument(
         "--enable-blind-solver",
@@ -512,7 +512,13 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
         help="Output validation status as JSON",
     )
 
-    # chat subcommand (conversational terminal agent)
+    default_provider = (
+        os.environ.get("WORKEE_PROVIDER")
+        or os.environ.get("REPOMIND_PROVIDER")
+        or "mock"
+    ).strip().lower() or "mock"
+
+    # chat subcommand (conversational terminal AI agent)
     chat_parser = subparsers.add_parser(
         "chat",
         parents=[config_parent],
@@ -527,9 +533,19 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     )
     chat_parser.add_argument(
         "--provider",
-        default="mock",
+        default=default_provider,
         choices=["mock", "gemini"],
-        help="Model provider to use (defaults to 'mock')",
+        help="Model provider to use (defaults to 'mock'; set 'gemini' with GEMINI_API_KEY)",
+    )
+    chat_parser.add_argument(
+        "--model",
+        default=None,
+        help="Gemini model identifier (defaults to 'gemini-2.5-flash' or GEMINI_MODEL env var)",
+    )
+    chat_parser.add_argument(
+        "--mock-agent",
+        action="store_true",
+        help="Run with deterministic test MockProvider (for testing/CI only)",
     )
     chat_parser.add_argument(
         "--api-key",
@@ -552,15 +568,61 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     )
     agent_parser.add_argument(
         "--provider",
-        default="mock",
+        default=default_provider,
         choices=["mock", "gemini"],
-        help="Model provider to use (defaults to 'mock')",
+        help="Model provider to use (defaults to 'mock'; set 'gemini' with GEMINI_API_KEY)",
+    )
+    agent_parser.add_argument(
+        "--model",
+        default=None,
+        help="Gemini model identifier (defaults to 'gemini-2.5-flash' or GEMINI_MODEL env var)",
+    )
+    agent_parser.add_argument(
+        "--mock-agent",
+        action="store_true",
+        help="Run with deterministic test MockProvider (for testing/CI only)",
     )
     agent_parser.add_argument(
         "--api-key",
         default=None,
         help="API key for model provider (optional; defaults to GEMINI_API_KEY env var)",
     )
+
+    # knowledge subcommand (inspect, search, stats, index, staleness, export)
+    kb_parser = subparsers.add_parser(
+        "knowledge",
+        help="Inspect, search, and maintain RepoMind's local knowledge base and repository index.",
+        description="Inspect, search, and maintain RepoMind's local knowledge base and repository index.",
+    )
+    kb_sub = kb_parser.add_subparsers(dest="knowledge_action", required=True)
+
+    kb_stats_parser = kb_sub.add_parser("stats", parents=[config_parent], help="View knowledge base statistics")
+    kb_stats_parser.add_argument("--json", action="store_true", help="Output statistics as JSON")
+
+    kb_list_parser = kb_sub.add_parser("list", parents=[config_parent], help="List knowledge base records")
+    kb_list_parser.add_argument("--layer", default=None, help="Filter by layer (product, engineering, repository, domain, user_retained)")
+    kb_list_parser.add_argument("--json", action="store_true", help="Output list as JSON")
+
+    kb_search_parser = kb_sub.add_parser("search", parents=[config_parent], help="Search knowledge records with hybrid retrieval")
+    kb_search_parser.add_argument("query", help="Search query string")
+    kb_search_parser.add_argument("--layer", default=None, help="Filter by layer")
+    kb_search_parser.add_argument("--limit", type=int, default=5, help="Maximum entries to return")
+    kb_search_parser.add_argument("--json", action="store_true", help="Output search results as JSON")
+
+    kb_inspect_parser = kb_sub.add_parser("inspect", parents=[config_parent], help="Inspect a specific knowledge record by key")
+    kb_inspect_parser.add_argument("key", help="Knowledge record key")
+    kb_inspect_parser.add_argument("--json", action="store_true", help="Output record details as JSON")
+
+    kb_rebuild_parser = kb_sub.add_parser("rebuild-index", parents=[config_parent], help="Rebuild or refresh the active repository index")
+    kb_rebuild_parser.add_argument("--refresh", action="store_true", help="Force full index rebuild")
+    kb_rebuild_parser.add_argument("--json", action="store_true", help="Output index summary as JSON")
+
+    kb_stale_parser = kb_sub.add_parser("check-stale", parents=[config_parent], help="Check for stale knowledge records or workspace index")
+    kb_stale_parser.add_argument("--json", action="store_true", help="Output staleness diagnostics as JSON")
+
+    kb_export_parser = kb_sub.add_parser("export", parents=[config_parent], help="Export knowledge base records to JSON")
+    kb_export_parser.add_argument("output_path", help="Destination JSON file path")
+    kb_export_parser.add_argument("--layer", default=None, help="Optional layer filter")
 
     # help subcommand
     help_parser = subparsers.add_parser(
@@ -586,7 +648,9 @@ def main(argv: list[str] | None = None) -> int:
     prog = "repomind"
     if sys.argv and sys.argv[0]:
         prog_stem = Path(sys.argv[0]).stem.lower()
-        if "task-factory" in prog_stem:
+        if "workee" in prog_stem:
+            prog = "workee"
+        elif "task-factory" in prog_stem:
             prog = "task-factory"
 
     # Conversational mode default: no arguments provided launches interactive REPL
@@ -596,8 +660,15 @@ def main(argv: list[str] | None = None) -> int:
             cfg = load_config()
         except Exception:
             cfg = None
+        default_provider = (
+        os.environ.get("WORKEE_PROVIDER")
+        or os.environ.get("REPOMIND_PROVIDER")
+        or "mock"
+    ).strip().lower() or "mock"
+        default_model = os.environ.get("GEMINI_MODEL") or "gemini-2.5-flash"
         return run_agent_repl(
-            provider_name="mock",
+            provider_name=default_provider,
+            model_name=default_model,
             config=cfg,
         )
 
@@ -1257,7 +1328,7 @@ def main(argv: list[str] | None = None) -> int:
                 commit_sha=commit_target,
             )
 
-            options = {
+            options: Dict[str, Any] = {
                 "fast_baseline": args.fast_baseline,
                 "skip_baseline_regression": args.skip_baseline_regression,
                 "enable_mutation_testing": args.enable_mutation_testing,
@@ -1266,6 +1337,10 @@ def main(argv: list[str] | None = None) -> int:
             }
             if getattr(args, "g4_private_dir", None):
                 options["g4_private_dir"] = str(Path(args.g4_private_dir).resolve())
+            if args.enable_mutation_testing:
+                from task_factory.validation.mutation import DiffScopedMutationEngine
+
+                options["mutation_engine"] = DiffScopedMutationEngine()
             if args.enable_blind_solver:
                 from task_factory.validation.blind_sandbox import (
                     G4_IMAGE_DIGEST_ENV_VAR,
@@ -1496,11 +1571,141 @@ def main(argv: list[str] | None = None) -> int:
                 print("============================================================")
             return 0 if is_valid else 1
 
+    elif args.command == "knowledge":
+        from task_factory.agent import (
+            ContextRetriever,
+            KnowledgeLayer,
+            get_knowledge_base,
+            get_or_build_repository_index,
+            is_repository_index_stale,
+        )
+
+        store_path = (cfg.workspace_root / "knowledge" / "knowledge_store.json").resolve()
+        kb = get_knowledge_base(store_path=store_path)
+        idx = get_or_build_repository_index(workspace_root=cfg.workspace_root)
+        kb.sync_repository_index(idx)
+
+        def _parse_layer(val: str | None) -> KnowledgeLayer | None:
+            if not val:
+                return None
+            return KnowledgeLayer(val.strip().lower())
+
+        try:
+            if args.knowledge_action == "stats":
+                stats = kb.get_stats()
+                if args.json:
+                    print(json.dumps(stats, indent=2))
+                else:
+                    print("============================================================")
+                    print("REPOMIND KNOWLEDGE BASE STATISTICS")
+                    print("============================================================")
+                    print(f"Total Records:   {stats['total_records']}")
+                    print(f"Store Path:      {stats['store_path']}")
+                    print(f"Stale Records:   {stats['stale_records_count']}")
+                    print("By Layer:")
+                    for layer_name, count in sorted(stats["by_layer"].items()):
+                        print(f"  - {layer_name}: {count}")
+                    print("Packs:")
+                    for p in stats["packs"]:
+                        print(f"  * {p['pack_id']} v{p['version']} ({p['layer']}): {p['records']} records")
+                    print("============================================================")
+                return 0
+
+            elif args.knowledge_action == "list":
+                layer_enum = _parse_layer(getattr(args, "layer", None))
+                records = kb.all_entries(layer=layer_enum)
+                if args.json:
+                    print(json.dumps([r.to_dict() for r in records], indent=2))
+                else:
+                    print(f"KNOWLEDGE RECORDS ({len(records)}):")
+                    for r in records:
+                        print(f"  * [{r.layer.value}] {r.key}: {r.title} (v{r.version})")
+                return 0
+
+            elif args.knowledge_action == "search":
+                layer_enum = _parse_layer(getattr(args, "layer", None))
+                retriever = ContextRetriever(knowledge_base=kb)
+                res = retriever.retrieve(query=args.query, layer_filter=layer_enum)
+                entries = res.diagnostics.selected_entries[: args.limit]
+                if args.json:
+                    print(json.dumps({
+                        "entries": [e.to_dict() for e in entries],
+                        "diagnostics": res.diagnostics.to_dict(),
+                    }, indent=2))
+                else:
+                    print(f"SEARCH RESULTS ({len(entries)}, confidence={res.diagnostics.retrieval_confidence}):")
+                    for e in entries:
+                        print(f"  * [{e.layer}] {e.key} (score={e.score}): {e.title} [{e.source}]")
+                return 0
+
+            elif args.knowledge_action == "inspect":
+                rec = kb.get_entry(args.key)
+                if rec is None:
+                    print(f"ERROR: Knowledge record not found: {args.key}", file=sys.stderr)
+                    return 1
+                if args.json:
+                    print(json.dumps(rec.to_dict(), indent=2))
+                else:
+                    print(f"KEY:      {rec.key}")
+                    print(f"LAYER:    {rec.layer.value}")
+                    print(f"TITLE:    {rec.title}")
+                    print(f"SOURCE:   {rec.source}")
+                    print(f"VERSION:  {rec.version}")
+                    print(f"SUMMARY:  {rec.summary}")
+                    print(f"DETAILS:\n{rec.details}")
+                return 0
+
+            elif args.knowledge_action == "rebuild-index":
+                rebuilt = get_or_build_repository_index(
+                    workspace_root=cfg.workspace_root,
+                    force_refresh=True,
+                )
+                synced_count = kb.sync_repository_index(rebuilt)
+                out_data = {
+                    "repository": rebuilt.repo_name,
+                    "branch": rebuilt.active_branch,
+                    "head_commit": rebuilt.head_commit,
+                    "modules_indexed": len(rebuilt.modules),
+                    "test_files": len(rebuilt.test_files),
+                    "repository_records_synced": synced_count,
+                    "fingerprint": rebuilt.fingerprint,
+                }
+                if args.json:
+                    print(json.dumps(out_data, indent=2))
+                else:
+                    print(f"Rebuilt repository index for '{rebuilt.repo_name}': {len(rebuilt.modules)} modules, {len(rebuilt.test_files)} test files, {synced_count} KB records synced.")
+                return 0
+
+            elif args.knowledge_action == "check-stale":
+                stale_recs = kb.check_stale_records()
+                ws_stale = is_repository_index_stale(idx)
+                out_data = {
+                    "workspace_index_stale": ws_stale,
+                    "stale_records_count": len(stale_recs),
+                    "stale_keys": [r.key for r in stale_recs],
+                }
+                if args.json:
+                    print(json.dumps(out_data, indent=2))
+                else:
+                    print(f"Workspace index stale: {ws_stale}; Stale KB records: {len(stale_recs)}")
+                return 0
+
+            elif args.knowledge_action == "export":
+                layer_enum = _parse_layer(getattr(args, "layer", None))
+                out_path = kb.export_json(Path(args.output_path).resolve(), layer=layer_enum)
+                print(f"Exported knowledge base to {out_path}")
+                return 0
+        except ValueError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+
     elif args.command in ("chat", "agent"):
         from task_factory.agent import run_agent_repl
+        provider = "mock" if getattr(args, "mock_agent", False) else args.provider
         return run_agent_repl(
-            provider_name=args.provider,
+            provider_name=provider,
             api_key=args.api_key,
+            model_name=getattr(args, "model", None),
             config=cfg,
             single_prompt=args.prompt,
         )

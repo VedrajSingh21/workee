@@ -202,8 +202,8 @@ def test_8_multi_turn_context_retention(test_config):
 
 
 def test_9_cli_agent_prompt_flag(capsys):
-    """task-factory agent --prompt executes single turn cleanly."""
-    exit_code = main(["agent", "--prompt", "Show config"])
+    """task-factory agent --prompt executes single turn cleanly (with --mock-agent for deterministic testing)."""
+    exit_code = main(["agent", "--mock-agent", "--prompt", "Show config"])
     assert exit_code == 0
     captured = capsys.readouterr()
     assert "Config source:" in captured.out or "Default repo:" in captured.out
@@ -688,5 +688,216 @@ def test_30_list_tasks_nonexistent_dir_rejected(test_config):
     res = registry.execute_action("list_tasks", {"tasks_dir": "non_existent_dir_xyz_12345"})
     assert res.success is False
     assert "Tasks directory does not exist" in res.error
+
+
+def test_31_provider_defaults_and_fail_closed_gemini(monkeypatch, capsys):
+    """Bare CLI, chat, agent, and run_agent_repl default to mock offline, while explicit gemini fails closed."""
+    from task_factory.agent.agent import run_agent_repl
+
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("REPOMIND_PROVIDER", raising=False)
+
+    assert run_agent_repl(single_prompt="Show config") == 0
+    out_repl = capsys.readouterr().out
+    assert "Config source:" in out_repl or "Default repo:" in out_repl
+
+    assert main(["chat", "--prompt", "Show config"]) == 0
+    out_chat = capsys.readouterr().out
+    assert "Config source:" in out_chat or "Default repo:" in out_chat
+
+    assert main(["agent", "--prompt", "Show config"]) == 0
+    out_agent = capsys.readouterr().out
+    assert "Config source:" in out_agent or "Default repo:" in out_agent
+
+    # Explicit --provider gemini without key must fail closed with no silent fallback
+    assert main(["agent", "--provider", "gemini", "--prompt", "Show config"]) == 1
+    err_gemini = capsys.readouterr().err
+    assert "Agent Provider Error: Gemini API key is required" in err_gemini
+
+
+def test_32_workspace_path_boundary_enforcement(tmp_path):
+    """inspect_workspace and review_workspace confine paths to active workspace and reject traversals/symlink escapes."""
+    ws_root = tmp_path / "workspace"
+    valid_sub = ws_root / "subproj"
+    outside_dir = tmp_path / "outside_secret"
+    valid_sub.mkdir(parents=True)
+    outside_dir.mkdir(parents=True)
+    (valid_sub / "mod.py").write_text("def hello():\n    return 'ok'\n", encoding="utf-8")
+    (outside_dir / "secret.py").write_text("SECRET = 'top_secret'\n", encoding="utf-8")
+
+    cfg = TaskFactoryConfig(workspace_root=ws_root)
+    registry = ActionRegistry(config=cfg)
+
+    for action in ("inspect_workspace", "review_workspace"):
+        # Valid relative path inside workspace
+        ok_rel = registry.execute_action(action, {"path": "subproj"})
+        assert ok_rel.success is True, f"{action} failed on valid relative path: {ok_rel.error}"
+
+        # Valid absolute path inside workspace
+        ok_abs = registry.execute_action(action, {"path": str(valid_sub)})
+        assert ok_abs.success is True, f"{action} failed on valid in-workspace path: {ok_abs.error}"
+
+        # Traversal with '..' escaping workspace root
+        bad_trav = registry.execute_action(action, {"path": "../outside_secret"})
+        assert bad_trav.success is False
+        assert "Access denied" in bad_trav.error
+        assert "outside" in bad_trav.error.lower()
+
+        # Traversal with '..' to non-existent external location must also fail boundary check
+        bad_trav_ne = registry.execute_action(action, {"path": "../nonexistent_escape"})
+        assert bad_trav_ne.success is False
+        assert "Access denied" in bad_trav_ne.error
+
+        # External absolute path outside workspace root
+        bad_ext = registry.execute_action(action, {"path": str(outside_dir)})
+        assert bad_ext.success is False
+        assert "Access denied" in bad_ext.error
+
+        # Non-existent path strictly inside workspace
+        bad_missing = registry.execute_action(action, {"path": "does_not_exist_inside"})
+        assert bad_missing.success is False
+        assert "does not exist" in bad_missing.error
+
+        # Symlink inside workspace pointing outside workspace must be rejected
+        escape_link = ws_root / f"link_{action}"
+        symlink_created = False
+        try:
+            escape_link.symlink_to(outside_dir, target_is_directory=True)
+            symlink_created = True
+        except OSError:
+            symlink_created = False
+
+        if symlink_created:
+            bad_link = registry.execute_action(action, {"path": escape_link.name})
+            assert bad_link.success is False
+            assert "Access denied" in bad_link.error
+        else:
+            # Verify symlink-resolution escape rejection even on unprivileged Windows hosts
+            sim_link = ws_root / f"escape_sim_{action}"
+            sim_link.mkdir(exist_ok=True)
+            real_resolve = Path.resolve
+
+            def _mock_resolve(path_obj: Path, strict: bool = False) -> Path:
+                if path_obj.name == sim_link.name:
+                    return outside_dir
+                return real_resolve(path_obj, strict=strict)
+
+            with patch.object(Path, "resolve", autospec=True, side_effect=_mock_resolve):
+                bad_link_sim = registry.execute_action(action, {"path": sim_link.name})
+                assert bad_link_sim.success is False
+                assert "Access denied" in bad_link_sim.error
+
+
+def test_33_validate_tasks_overwrite_protection_and_confirmation(test_config):
+    """validate_tasks protects existing validation_report.json unless explicitly confirmed/authorized."""
+    registry = ActionRegistry(config=test_config)
+    mock_report = MagicMock()
+    mock_report.summary = {
+        "overall_status": "ALL_PASSED",
+        "passed_tasks_count": 1,
+        "total_tasks_evaluated": 1,
+        "failed_tasks_count": 0,
+    }
+    mock_report.to_dict.return_value = {
+        "report_id": "val_test_001",
+        "summary": mock_report.summary,
+        "task_results": [],
+    }
+
+    global_report = (test_config.workspace_root / "validation" / "validation_report.json").resolve()
+
+    with patch("task_factory.validation.QualityValidationEngine.validate_all", return_value=mock_report) as mock_val:
+        # 1. No existing report -> creates validation_report.json cleanly without blocking
+        assert registry.requires_confirmation("validate_tasks", {}) is False
+        res_create = registry.execute_action("validate_tasks", {"repo_id": "click"})
+        assert res_create.success is True
+        assert global_report.is_file()
+        assert mock_val.call_count == 1
+
+        # Plant sentinel content in existing validation_report.json
+        sentinel = '{"sentinel": "do_not_clobber"}\n'
+        global_report.write_text(sentinel, encoding="utf-8")
+
+        # 2. Existing report without confirmation/overwrite=True -> blocked before running engine
+        assert registry.requires_confirmation("validate_tasks", {}) is True
+        res_no_overwrite = registry.execute_action("validate_tasks", {"repo_id": "click"})
+        assert res_no_overwrite.success is False
+        assert "Refusing to overwrite" in res_no_overwrite.error
+        assert global_report.read_text(encoding="utf-8") == sentinel
+        assert mock_val.call_count == 1
+
+        # 3. Non-interactive AgentSession (confirm_callback=None) must reject even if tool passes overwrite=True
+        non_interactive_provider = MockProvider(
+            scripted_responses=[
+                ProviderResponse(
+                    content="Running validation",
+                    tool_calls=[
+                        ToolCall(
+                            call_id="call_val_ni",
+                            action_name="validate_tasks",
+                            arguments={"repo_id": "click", "overwrite": True},
+                        )
+                    ],
+                ),
+                ProviderResponse(content="Rejected non-interactive overwrite."),
+            ]
+        )
+        ni_session = AgentSession(provider=non_interactive_provider, registry=registry)
+        ni_reply = ni_session.send_user_message("Validate tasks", confirm_callback=None)
+        assert ni_reply == "Rejected non-interactive overwrite."
+        assert global_report.read_text(encoding="utf-8") == sentinel
+        assert mock_val.call_count == 1
+
+        # 4. Cancelled interactive confirmation -> rejected cleanly, report preserved
+        cancel_provider = MockProvider(
+            scripted_responses=[
+                ProviderResponse(
+                    content="Running validation",
+                    tool_calls=[
+                        ToolCall(call_id="call_val_cancel", action_name="validate_tasks", arguments={"repo_id": "click"})
+                    ],
+                ),
+                ProviderResponse(content="Validation overwrite cancelled."),
+            ]
+        )
+        cancel_session = AgentSession(provider=cancel_provider, registry=registry)
+        cancel_reply = cancel_session.send_user_message("Validate tasks", confirm_callback=lambda _: False)
+        assert cancel_reply == "Validation overwrite cancelled."
+        assert global_report.read_text(encoding="utf-8") == sentinel
+        assert mock_val.call_count == 1
+
+        # 5. Explicitly confirmed interactive execution -> succeeds and overwrites cleanly
+        confirm_provider = MockProvider(
+            scripted_responses=[
+                ProviderResponse(
+                    content="Running validation",
+                    tool_calls=[
+                        ToolCall(call_id="call_val_ok", action_name="validate_tasks", arguments={"repo_id": "click"})
+                    ],
+                ),
+                ProviderResponse(content="Validation report updated."),
+            ]
+        )
+        confirm_session = AgentSession(provider=confirm_provider, registry=registry)
+        confirm_reply = confirm_session.send_user_message("Validate tasks", confirm_callback=lambda _: True)
+        assert confirm_reply == "Validation report updated."
+        assert mock_val.call_count == 2
+        updated = json.loads(global_report.read_text(encoding="utf-8"))
+        assert updated["report_id"] == "val_test_001"
+
+
+def test_34_mock_provider_g3_explanation_accurate(test_config):
+    """MockProvider G3 explanation accurately describes NOT_RUN when disabled and DiffScopedMutationEngine when enabled."""
+    provider = MockProvider(config=test_config)
+    resp = provider.generate_chat_response(
+        messages=[ChatMessage(role="user", content="What are the quality gates?")],
+        available_tools=[],
+    )
+    assert len(resp.tool_calls) == 0
+    assert "G3 (Mutation Testing)" in resp.content
+    assert "NOT_RUN" in resp.content
+    assert "DiffScopedMutationEngine" in resp.content
+    assert "--enable-mutation-testing" in resp.content
+    assert "marks NOT_RUN or BLOCKED if no engine configured" not in resp.content
 
 
