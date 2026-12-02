@@ -152,8 +152,9 @@ class OracleValidationGate(BaseQualityGate):
 
                 # 4. Optional / configured regression check in patched tree
                 skip_reg = context.options.get("skip_baseline_regression", False)
+                reg_target = None
                 if not skip_reg:
-                    reg_target = "tests/test_basic.py" if context.options.get("fast_baseline", False) else "tests/test_arguments.py"
+                    reg_target = "tests/test_basic.py" if context.options.get("fast_baseline", False) else "tests"
                     reg_cmd = [
                         context.python_bin,
                         "-m",
@@ -194,6 +195,7 @@ class OracleValidationGate(BaseQualityGate):
                     "tests_failed": 0,
                     "patch_applied_cleanly": True,
                     "oracle_pass_rate": 1.0,
+                    "regression_target": reg_target or "SKIPPED",
                 }
 
                 # Check for existing Harbor Oracle job results

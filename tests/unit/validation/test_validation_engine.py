@@ -94,20 +94,24 @@ def test_engine_manifest_ast_test_counting():
     tasks = engine.discover_benchmark_tasks()
     task_map = {t.task_id: t for t in tasks}
 
-    # Exactly 7 test cases in click_group_fuzzy_suggestion (top-level AST functions)
+    # AST top-level test counts across all 5 Click benchmark packages
     fuzzy_manifest = task_map["click_group_fuzzy_suggestion"]
-    assert fuzzy_manifest.test_count == 7
-    assert fuzzy_manifest.per_file_test_counts.get("test_fuzzy_suggestion.py") == 7
+    assert fuzzy_manifest.test_count == 8
+    assert fuzzy_manifest.per_file_test_counts.get("test_fuzzy_suggestion.py") == 8
 
-    # click_deprecation_metadata has 7
+    # click_deprecation_metadata has 9
     dep_manifest = task_map["click_deprecation_metadata"]
-    assert dep_manifest.test_count == 7
-    assert dep_manifest.per_file_test_counts.get("test_deprecation_metadata.py") == 7
+    assert dep_manifest.test_count == 9
+    assert dep_manifest.per_file_test_counts.get("test_deprecation_metadata.py") == 9
 
-    # click_option_dependent has 12
+    # click_option_dependent has 15
     opt_manifest = task_map["click_option_dependent"]
-    assert opt_manifest.test_count == 12
+    assert opt_manifest.test_count == 15
 
-    # click_mutually_exclusive_options has 40
+    # click_mutually_exclusive_options has 42
     mutex_manifest = task_map["click_mutually_exclusive_options"]
-    assert mutex_manifest.test_count == 40
+    assert mutex_manifest.test_count == 42
+
+    # click_duration_type has 23
+    dur_manifest = task_map["click_duration_type"]
+    assert dur_manifest.test_count == 23

@@ -261,6 +261,9 @@ def test_pager_branch_execution_fidelity():
     2. If no pager is available and TERM=dumb, _nullpager MUST be called as a headless fallback.
     """
     import sys
+    for mod in list(sys.modules.keys()):
+        if mod == "click" or mod.startswith("click."):
+            del sys.modules[mod]
     sys.path.insert(0, "workspace/intake/click/src")
     import click
     import click._termui_impl as t

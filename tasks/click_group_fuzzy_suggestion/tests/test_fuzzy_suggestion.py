@@ -118,3 +118,19 @@ def test_fuzzy_suggestion_option_typos_independent():
     assert res.exit_code == 2
     assert "No such option: --dry-runn" in res.output
     assert "Did you mean --dry-run?" in res.output
+
+
+def test_fuzzy_suggestion_caps_multiple_matches_at_three():
+    @click.group()
+    def cli():
+        pass
+
+    for name in ("deploy-a", "deploy-b", "deploy-c", "deploy-d"):
+        cli.add_command(click.Command(name=name))
+
+    runner = CliRunner()
+    res = runner.invoke(cli, ["deploy-x"])
+    assert res.exit_code == 2
+    assert "Did you mean one of these?" in res.output
+    suggested_lines = [line.strip() for line in res.output.splitlines() if line.strip().startswith("deploy-")]
+    assert len(suggested_lines) == 3

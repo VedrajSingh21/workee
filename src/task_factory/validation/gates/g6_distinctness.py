@@ -43,6 +43,11 @@ class TaskDistinctnessGate(BaseQualityGate):
             "target_symbols": ["Group.resolve_command"],
             "behavior": "Provides 'Did you mean?' suggestions for mistyped subcommand dispatch.",
         },
+        "click/duration-type": {
+            "scope": "custom_duration_param_type",
+            "target_symbols": ["Duration", "DURATION"],
+            "behavior": "Parses human-readable duration strings into datetime.timedelta values with unit scaling and bounds.",
+        },
     }
 
     def run_gate(self, context: TaskValidationContext) -> GateResult:

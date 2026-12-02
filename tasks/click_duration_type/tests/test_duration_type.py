@@ -84,6 +84,14 @@ def test_supported_iso8601_forms():
     assert d.convert("p1dt12h", None, None) == timedelta(days=1, hours=12)
 
 
+def test_iso8601_all_five_components():
+    """Verify combined ISO-8601 duration with all five P[nW][nD]T[nH][nM][nS] components."""
+    d = click.Duration()
+    expected = timedelta(weeks=1, days=2, hours=3, minutes=4, seconds=5)
+    assert d.convert("P1W2DT3H4M5S", None, None) == expected
+    assert d.convert("p1w2dt3h4m5s", None, None) == expected
+
+
 def test_minimum_bound_enforcement():
     """Verify minimum bound acceptance and rejection."""
     d = click.Duration(min=timedelta(seconds=10))
@@ -224,3 +232,25 @@ def test_cli_runner_integration_failure():
     assert result.exit_code == 2
     assert "Invalid value for '--timeout'" in result.output
     assert "is not a valid duration" in result.output
+
+
+def test_rejection_non_string_non_timedelta_input():
+    """Verify non-string, non-timedelta values raise BadParameter."""
+    d = click.Duration()
+    with pytest.raises(click.BadParameter, match="is not a valid duration"):
+        d.convert(123, None, None)
+
+
+def test_duration_to_info_dict_and_repr():
+    """Verify Parameter introspection via to_info_dict() and __repr__."""
+    unbounded = click.Duration()
+    assert repr(unbounded) == "Duration"
+    info_unbounded = unbounded.to_info_dict()
+    assert info_unbounded["param_type"] == "Duration"
+    assert info_unbounded["min"] is None
+    assert info_unbounded["max"] is None
+
+    bounded = click.Duration(min=timedelta(seconds=5), max=timedelta(minutes=2))
+    info_bounded = bounded.to_info_dict()
+    assert info_bounded["min"] == 5.0
+    assert info_bounded["max"] == 120.0

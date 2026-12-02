@@ -198,7 +198,12 @@ class QualityValidationEngine:
     ) -> TaskValidationResult:
         """Executes all registered quality gates for a single task."""
         task_dir = Path(manifest.task_dir)
-        opts = options or {}
+        opts = dict(options or {})
+        if opts.get("enable_mutation_testing") and "mutation_engine" not in opts:
+            from .mutation import DiffScopedMutationEngine
+
+            opts["mutation_engine"] = DiffScopedMutationEngine()
+
         context = TaskValidationContext(
             task_dir=task_dir,
             task_manifest=manifest,

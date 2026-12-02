@@ -11,6 +11,15 @@ from .models import (
     TaskValidationResult,
     ValidationReport,
 )
+from .mutation import (
+    DiffScopedMutationEngine,
+    MutantCandidate,
+    MutantEvaluationResult,
+    MutantStatus,
+    compute_mutation_score_metrics,
+    generate_mutants_from_patch,
+    parse_patch_added_lines,
+)
 from .serialization import (
     compute_directory_hash,
     compute_file_sha256,
@@ -52,6 +61,13 @@ from .g4_certification import (
 
 __all__ = [
     "QualityValidationEngine",
+    "DiffScopedMutationEngine",
+    "MutantCandidate",
+    "MutantEvaluationResult",
+    "MutantStatus",
+    "compute_mutation_score_metrics",
+    "generate_mutants_from_patch",
+    "parse_patch_added_lines",
     "GateState",
     "FailureClassification",
     "GateResult",

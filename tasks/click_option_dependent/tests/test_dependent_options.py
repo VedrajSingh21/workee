@@ -146,3 +146,58 @@ def test_dependent_option_resilient_parsing():
     # Parsing with format provided but no output under resilient mode should not raise BadOptionUsage
     cli.parse_args(ctx, ["--format", "json"])
     assert ctx.params.get("format") == "json"
+
+
+def test_dependent_option_by_destination_name_and_canonical_flag_labels():
+    @click.command()
+    @click.option("-f", "--format", requires=["output"])
+    @click.option("-o", "--output")
+    def cli(format, output):
+        click.echo(f"{format}->{output}")
+
+    runner = CliRunner()
+    ok_res = runner.invoke(cli, ["-f", "json", "-o", "out.json"])
+    assert ok_res.exit_code == 0
+    assert ok_res.output.strip() == "json->out.json"
+
+    err_res = runner.invoke(cli, ["-f", "json"])
+    assert err_res.exit_code == 2
+    assert "Option '--format' requires partner option '--output'." in err_res.output
+
+
+def test_dependent_option_validation_errors_non_string_argument_and_canonical_self_ref():
+    with pytest.raises(TypeError, match="requires elements must be strings"):
+        click.Option(["--opt"], requires=[123])  # type: ignore
+
+    with pytest.raises(ValueError, match="Option '--self-opt' cannot declare a dependency on itself"):
+        click.Option(["-s", "--self-opt"], requires=["-s"])
+
+    @click.command()
+    @click.argument("target")
+    @click.option("-f", "--foo", requires=["target"])
+    def cli_arg_target(target, foo):
+        pass
+
+    with pytest.raises(ValueError, match="Option '--foo' declared prerequisite 'target' which does not exist"):
+        cli_arg_target.make_context("test", ["val"])
+
+    @click.command()
+    @click.option("-f", "--foo", requires=["ghost"])
+    def cli_ghost_dest(foo):
+        pass
+
+    with pytest.raises(ValueError, match="Option '--foo' declared prerequisite 'ghost' which does not exist"):
+        cli_ghost_dest.make_context("test", [])
+
+
+def test_dependent_option_default_map_exempt():
+    @click.command()
+    @click.option("--format", requires=["--output"])
+    @click.option("--output")
+    def cli(format, output):
+        click.echo(f"format={format},output={output}")
+
+    runner = CliRunner()
+    res = runner.invoke(cli, [], default_map={"format": "yaml"})
+    assert res.exit_code == 0
+    assert "format=yaml,output=None" in res.output

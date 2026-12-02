@@ -82,6 +82,17 @@ class FeatureNoveltyGate(BaseQualityGate):
                 return self._fail_existing(start_time_utc, start_ts, "fuzzy command suggestion already present in Group.resolve_command")
             novelty_reason = "Confirmed absent: Group.resolve_command has no fuzzy Did-you-mean command suggestion recovery."
 
+        elif "duration_type" in task_name or "duration-type" in task_name:
+            types_py = checkout_dir / "src" / "click" / "types.py"
+            init_py = checkout_dir / "src" / "click" / "__init__.py"
+            if not types_py.is_file() or not init_py.is_file():
+                return self._fail_existing(start_time_utc, start_ts, "Missing Click types.py or __init__.py in baseline checkout")
+            types_text = types_py.read_text(encoding="utf-8")
+            init_text = init_py.read_text(encoding="utf-8")
+            if "class Duration(" in types_text or "DURATION =" in types_text or "Duration as Duration" in init_text:
+                return self._fail_existing(start_time_utc, start_ts, "Duration type or DURATION constant already present in baseline Click")
+            novelty_reason = "Confirmed absent: Click 8.1.8 types.py and __init__.py have no Duration ParamType or DURATION constant."
+
         else:
             novelty_reason = "Generic novelty check: capability confirmed distinct from baseline Click symbols."
 

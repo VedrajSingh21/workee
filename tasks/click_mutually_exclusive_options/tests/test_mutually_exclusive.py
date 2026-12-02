@@ -90,7 +90,7 @@ def test_tc07_prompt_suppressed_by_cli_order_a_b(runner):
     def cli(a, b):
         click.echo(f"a={a} b={b}")
 
-    res = runner.invoke(cli, ["--b", "b_val"])
+    res = runner.invoke(cli, ["--b", "b_val"], input="unexpected\n")
     assert res.exit_code == 0
     assert "a=None b=b_val" in res.output
     assert "A:" not in res.output
@@ -103,7 +103,7 @@ def test_tc08_prompt_suppressed_by_cli_order_b_a(runner):
     def cli(b, a):
         click.echo(f"a={a} b={b}")
 
-    res = runner.invoke(cli, ["--b", "b_val"])
+    res = runner.invoke(cli, ["--b", "b_val"], input="unexpected\n")
     assert res.exit_code == 0
     assert "a=None b=b_val" in res.output
     assert "A:" not in res.output
@@ -116,7 +116,7 @@ def test_tc09_prompt_suppressed_by_envvar_order_a_b(runner):
     def cli(a, b):
         click.echo(f"a={a} b={b}")
 
-    res = runner.invoke(cli, [], env={"TEST_B": "b_env"})
+    res = runner.invoke(cli, [], env={"TEST_B": "b_env"}, input="unexpected\n")
     assert res.exit_code == 0
     assert "a=None b=b_env" in res.output
     assert "A:" not in res.output
@@ -129,7 +129,7 @@ def test_tc10_prompt_suppressed_by_envvar_order_b_a(runner):
     def cli(b, a):
         click.echo(f"a={a} b={b}")
 
-    res = runner.invoke(cli, [], env={"TEST_B": "b_env"})
+    res = runner.invoke(cli, [], env={"TEST_B": "b_env"}, input="unexpected\n")
     assert res.exit_code == 0
     assert "a=None b=b_env" in res.output
     assert "A:" not in res.output
@@ -488,7 +488,36 @@ def test_tg08_prompt_suppression_with_expose_value_false(runner):
     def cli(b):
         click.echo(f"b={b}")
 
-    res = runner.invoke(cli, ["--b", "val_b"])
+    res = runner.invoke(cli, ["--b", "val_b"], input="unexpected\n")
     assert res.exit_code == 0
     assert "b=val_b" in res.output
     assert "A:" not in res.output
+
+
+def test_tg09_non_string_element_and_unknown_dest_name_rejected():
+    with pytest.raises(TypeError, match="mutually_exclusive elements must be strings"):
+        click.Option(["--opt"], mutually_exclusive=[123])  # type: ignore
+
+    @click.command()
+    @click.option("-o", "--opt", mutually_exclusive=["ghost_dest"])
+    def cli(opt):
+        pass
+
+    with pytest.raises(ValueError, match="Option '--opt' declared mutually exclusive target 'ghost_dest' which does not exist"):
+        cli.make_context("test", [])
+
+
+def test_tg10_canonical_long_flag_labels_and_alphabetical_partner_ordering(runner):
+    with pytest.raises(ValueError, match="Option '--opt' cannot be mutually exclusive with itself"):
+        click.Option(["-o", "--opt"], mutually_exclusive=["-o"])
+
+    @click.command()
+    @click.option("-x", "--anchor", mutually_exclusive=["-z", "-a"])
+    @click.option("-z", "--alpha")
+    @click.option("-a", "--zebra")
+    def cli(anchor, alpha, zebra):
+        pass
+
+    res = runner.invoke(cli, ["--anchor", "1", "--zebra", "2", "--alpha", "3"])
+    assert res.exit_code == 2
+    assert "Option '--anchor' is mutually exclusive with options '--alpha', '--zebra'." in res.output
