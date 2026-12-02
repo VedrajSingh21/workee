@@ -83,4 +83,69 @@ def list_approved_repositories() -> list[RepositoryDefinition]:
     return list(_APPROVED_REPOSITORIES.values())
 
 
+import posixpath
+import re
+from pathlib import PurePosixPath
+from typing import Tuple
+
 APPROVED_REPOSITORIES = _APPROVED_REPOSITORIES
+
+_REPO_ALLOWED_SOURCE_PATTERNS: dict[str, re.Pattern[str]] = {
+    "click": re.compile(r"^src/click/.+\.py$"),
+    "zod": re.compile(r"^packages/zod/src/.+\.ts$"),
+    "jsoncpp": re.compile(r"^(?:src|include)/.+\.(?:cpp|h|hpp)$"),
+}
+
+_FORBIDDEN_BASENAMES = {
+    "conftest.py",
+    "sitecustomize.py",
+    "usercustomize.py",
+    "pyproject.toml",
+    "setup.py",
+    "setup.cfg",
+    "task.toml",
+}
+
+
+def get_repo_allowed_source_globs(repo_id: str) -> Tuple[str, ...]:
+    """Returns canonical source-only globs permitted for candidate patches on an approved repo."""
+    repo = get_approved_repository(repo_id)
+    if repo.id == "click":
+        return ("src/click/**/*.py",)
+    if repo.id == "zod":
+        return ("packages/zod/src/**/*.ts",)
+    if repo.id == "jsoncpp":
+        return ("src/**/*.cpp", "include/**/*.h", "include/**/*.hpp")
+    raise RepositoryNotApprovedError(f"No source allowlist configured for repository '{repo.id}'.")
+
+
+def is_path_in_source_allowlist(rel_path: str, repo_id: str) -> bool:
+    """Strictly validates that a relative POSIX path targets only approved production source files."""
+    if not isinstance(rel_path, str) or not rel_path or "\x00" in rel_path:
+        return False
+    if "\\" in rel_path or rel_path.startswith("/") or ":" in rel_path:
+        return False
+    normalized = posixpath.normpath(rel_path)
+    if normalized != rel_path or normalized in (".", "..") or normalized.startswith("../"):
+        return False
+    parts = PurePosixPath(normalized).parts
+    if not parts:
+        return False
+    if any(
+        part in ("", ".", "..", ".git", "__pycache__")
+        or part.startswith(".")
+        or part.endswith(".egg-info")
+        for part in parts
+    ):
+        return False
+    if "tests" in parts or "solution" in parts or "environment" in parts:
+        return False
+    filename = parts[-1]
+    if filename in _FORBIDDEN_BASENAMES or filename.endswith(".pth"):
+        return False
+    if filename.startswith("test_") or filename.endswith("_test.py"):
+        return False
+
+    repo = get_approved_repository(repo_id)
+    pattern = _REPO_ALLOWED_SOURCE_PATTERNS.get(repo.id)
+    return bool(pattern and pattern.match(normalized))

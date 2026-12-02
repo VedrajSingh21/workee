@@ -210,7 +210,11 @@ repomind validate --task click_option_dependent
 # Fast baseline diagnostic mode (DIAGNOSTIC ONLY; never passes G0)
 repomind validate --task click_option_dependent --fast-baseline
 ```
-- **Options:** `--task <id>`, `--tasks-dir <dir>`, `--workspace <dir>`, `--output <path>`, `--fast-baseline`, `--skip-baseline-regression`, `--enable-mutation-testing`, `--enable-blind-solver`, `--overwrite`, `--json`.
+- **Options:** `--task <id>`, `--tasks-dir <dir>`, `--workspace <dir>`, `--output <path>`, `--fast-baseline`, `--skip-baseline-regression`, `--enable-mutation-testing`, `--enable-blind-solver`, `--g4-private-dir <dir>`, `--g4-image-digest <sha256:...>`, `--overwrite`, `--json`.
+
+> **G4 Blind Solver Isolation Policy:** Enabling `--enable-blind-solver` executes G4 in single-attempt `Pass@1` (`temperature=0.0`) mode requiring a verified digest-pinned Linux Docker image (`scripts/build_g4_image.py`, zero `.git`, `/verifier_tests:ro` separate from baseline Phase 2B). If Linux Docker isolation or credentials are unavailable, G4 fails closed (`BLOCKED`) and prevents an overall `PASS`. Raw patches, transcripts, and feature failure logs are written exclusively to `--g4-private-dir` (defaulting to `<workspace_root>/validation/private/g4/`).
+>
+> **Linux Docker Certification:** See [G4_LINUX_DOCKER_CERTIFICATION.md](file:///c:/Users/vedra/OneDrive/Documents/My%20Projects/Innodata%20hackthon/docs/G4_LINUX_DOCKER_CERTIFICATION.md) or run `repomind certify-g4` / `python scripts/certify_g4_docker.py` on a Linux Docker host before claiming live container certification.
 
 ---
 

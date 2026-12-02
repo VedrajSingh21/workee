@@ -1,0 +1,185 @@
+name: G4 Live Linux Docker Certification
+
+'on':
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: g4-linux-certification-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  g4-linux-certification:
+    name: G4 Live Linux Docker Certification
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+
+      - name: Install project development dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+          repomind --version
+
+      - name: Verify Docker CLI and Linux daemon
+        run: |
+          set -euo pipefail
+          docker --version
+          DOCKER_OS_TYPE="$(docker info --format '{{.OSType}}' | tr -d '\r\n')"
+          echo "Docker daemon OSType: ${DOCKER_OS_TYPE}"
+          test "${DOCKER_OS_TYPE}" = "linux"
+
+      - name: Run Linux host preflight (pre-intake)
+        run: |
+          bash scripts/preflight_g4_linux.sh \
+            --python-bin "$(command -v python)" \
+            --skip-intake-check
+
+      - name: Prepare pinned Click baseline intake
+        run: |
+          repomind intake --repo click --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+
+      - name: Pull python:3.12-slim and capture immutable base digest
+        id: base_image
+        run: |
+          set -euo pipefail
+          docker pull python:3.12-slim
+          REPO_DIGEST="$(docker image inspect python:3.12-slim --format '{{index .RepoDigests 0}}')"
+          BASE_IMAGE_DIGEST="$(printf '%s\n' "${REPO_DIGEST}" | sed 's/^[^@]*@//')"
+          if [[ ! "${BASE_IMAGE_DIGEST}" =~ ^sha256:[0-9a-fA-F]{64}$ ]]; then
+            echo "FATAL: Expected pinned sha256 base digest, got '${BASE_IMAGE_DIGEST}'" >&2
+            exit 1
+          fi
+          printf 'base_image_digest=%s\n' "${BASE_IMAGE_DIGEST}" >> "${GITHUB_OUTPUT}"
+          echo "Captured base image digest: ${BASE_IMAGE_DIGEST}"
+
+      - name: Build G4 image and verify digest and provenance
+        id: build_g4
+        run: |
+          set -euo pipefail
+          python scripts/build_g4_image.py \
+            --repo click \
+            --intake-dir workspace/intake/click \
+            --base-commit 934813e4d421071a1b3db3973c02fe2721359a6e \
+            --base-image-digest "${{ steps.base_image.outputs.base_image_digest }}" \
+            --provenance-out workspace/validation/g4_image_provenance.json
+          IMAGE_DIGEST="$(docker image inspect coding-task-factory-g4-base:click-934813e4 --format '{{.Id}}' | tr -d '\r\n')"
+          if [[ ! "${IMAGE_DIGEST}" =~ ^sha256:[0-9a-fA-F]{64}$ ]]; then
+            echo "FATAL: Built G4 image digest is invalid: '${IMAGE_DIGEST}'" >&2
+            exit 1
+          fi
+          printf 'image_digest=%s\n' "${IMAGE_DIGEST}" >> "${GITHUB_OUTPUT}"
+          bash scripts/preflight_g4_linux.sh \
+            --python-bin "$(command -v python)" \
+            --intake-dir workspace/intake/click \
+            --require-digest \
+            --base-image-digest "${{ steps.base_image.outputs.base_image_digest }}" \
+            --expected-image-digest "${IMAGE_DIGEST}" \
+            --provenance-path workspace/validation/g4_image_provenance.json
+
+      - name: Execute G4 Linux Docker certification harness
+        run: |
+          python scripts/certify_g4_docker.py \
+            --workspace workspace \
+            --intake-dir workspace/intake/click \
+            --provenance-path workspace/validation/g4_image_provenance.json \
+            --expected-image-digest "${{ steps.build_g4.outputs.image_digest }}" \
+            --base-image-digest "${{ steps.base_image.outputs.base_image_digest }}" \
+            --base-commit 934813e4d421071a1b3db3973c02fe2721359a6e \
+            --output-dir workspace/validation/g4_certification_public
+
+      - name: Fail-closed validation of G4 certification result and provenance
+        run: |
+          EXPECTED_BASE_DIGEST="${{ steps.base_image.outputs.base_image_digest }}" \
+          EXPECTED_IMAGE_DIGEST="${{ steps.build_g4.outputs.image_digest }}" \
+          python - << 'EOF'
+          import json
+          import os
+          import re
+          import sys
+          from pathlib import Path
+
+          from task_factory.validation.g4_certification import (
+              REQUIRED_CERTIFICATION_CHECKS,
+              validate_certification_report_completeness,
+          )
+
+          sha_re = re.compile(r"^sha256:[0-9a-fA-F]{64}$")
+          public_dir = Path("workspace/validation/g4_certification_public")
+          report_path = public_dir / "g4_certification_report.json"
+          summary_path = public_dir / "g4_certification_summary.md"
+          prov_path = Path("workspace/validation/g4_image_provenance.json")
+
+          if not report_path.is_file():
+              print(f"FATAL: Missing public certification JSON at {report_path}")
+              sys.exit(1)
+          if not summary_path.is_file() or summary_path.stat().st_size == 0:
+              print(f"FATAL: Missing or empty public certification summary at {summary_path}")
+              sys.exit(1)
+          if not prov_path.is_file():
+              print(f"FATAL: Missing G4 image provenance JSON at {prov_path}")
+              sys.exit(1)
+
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+          provenance = json.loads(prov_path.read_text(encoding="utf-8"))
+
+          errors = validate_certification_report_completeness(report)
+          if report.get("docker_os_type") != "linux":
+              errors.append(f"Expected docker_os_type == 'linux', got {report.get('docker_os_type')!r}")
+
+          expected_base = os.environ.get("EXPECTED_BASE_DIGEST", "")
+          expected_img = os.environ.get("EXPECTED_IMAGE_DIGEST", "")
+          if not sha_re.match(expected_base) or report.get("base_image_digest") != expected_base:
+              errors.append(
+                  f"Report base_image_digest {report.get('base_image_digest')!r} mismatches expected {expected_base!r}"
+              )
+          if not sha_re.match(expected_img) or report.get("image_digest") != expected_img:
+              errors.append(
+                  f"Report image_digest {report.get('image_digest')!r} mismatches expected {expected_img!r}"
+              )
+          if provenance.get("base_image_digest") != expected_base:
+              errors.append("Provenance base_image_digest mismatch")
+          if provenance.get("image_id") != expected_img:
+              errors.append("Provenance image_id mismatch")
+          if report.get("dockerfile_sha256") != provenance.get("dockerfile_sha256"):
+              errors.append("Report dockerfile_sha256 mismatches provenance")
+
+          checks = report.get("checks") or {}
+          if set(checks.keys()) != set(REQUIRED_CERTIFICATION_CHECKS):
+              errors.append(
+                  f"Unexpected check set: {sorted(checks.keys())} vs {sorted(REQUIRED_CERTIFICATION_CHECKS)}"
+              )
+
+          if errors:
+              print("FATAL: G4 certification fail-closed validation failed:")
+              for err in errors:
+                  print(f"  - {err}")
+              sys.exit(1)
+
+          print(
+              f"SUCCESS: Verified LIVE_DOCKER G4 certification {report['cert_run_id']} "
+              f"with all {len(REQUIRED_CERTIFICATION_CHECKS)} checks PASS."
+          )
+          EOF
+
+      - name: Upload sanitized public G4 certification artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: g4-linux-certification-public-reports
+          if-no-files-found: ignore
+          retention-days: 30
+          path: |
+            workspace/validation/g4_certification_public/g4_certification_report.json
+            workspace/validation/g4_certification_public/g4_certification_summary.md

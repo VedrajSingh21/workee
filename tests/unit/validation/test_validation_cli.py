@@ -132,3 +132,30 @@ def test_cli_config_validate(capsys):
     assert code == 0
     captured = capsys.readouterr()
     assert "CONFIGURATION INTEGRITY: VALID" in captured.out
+
+def test_cli_validate_enable_blind_solver_fails_closed_without_docker(tmp_path: Path, capsys, monkeypatch):
+    """CLI --enable-blind-solver must wire G4, remain NOT_RUN when disabled, and fail closed (BLOCKED -> exit 1) when Docker is unavailable."""
+    import shutil
+
+    out_file = tmp_path / "val_g4_cli.json"
+    priv_dir = tmp_path / "g4_priv"
+
+    orig_which = shutil.which
+    monkeypatch.setattr("shutil.which", lambda bin_name, **kw: None if bin_name == "docker" else orig_which(bin_name, **kw))
+
+    code = main([
+        "validate",
+        "--task", "click_deprecation_metadata",
+        "--enable-blind-solver",
+        "--g4-private-dir", str(priv_dir),
+        "--output", str(out_file),
+    ])
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "VALIDATION_FAILED" in captured.out
+    rep = json.loads(out_file.read_text(encoding="utf-8"))
+    g4_res = rep["task_results"][0]["gate_results"]["G4"]
+    assert g4_res["state"] == "BLOCKED"
+    assert g4_res["failure_classification"] == "DOCKER_ERROR"
+    assert g4_res["details"]["certification_eligible"] is False
+    assert priv_dir.is_dir()

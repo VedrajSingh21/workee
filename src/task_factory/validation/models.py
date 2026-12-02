@@ -150,6 +150,7 @@ class TaskValidationResult:
     failed_mandatory_gates: List[str] = field(default_factory=list)
     blocked_gates: List[str] = field(default_factory=list)
     skipped_gates: List[str] = field(default_factory=list)
+    failed_optional_gates: List[str] = field(default_factory=list)
     evidence_manifest_path: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
@@ -161,6 +162,7 @@ class TaskValidationResult:
             "failed_mandatory_gates": self.failed_mandatory_gates,
             "blocked_gates": self.blocked_gates,
             "skipped_gates": self.skipped_gates,
+            "failed_optional_gates": self.failed_optional_gates,
             "evidence_manifest_path": self.evidence_manifest_path,
         }
 
@@ -176,6 +178,7 @@ class TaskValidationResult:
             failed_mandatory_gates=data.get("failed_mandatory_gates", []),
             blocked_gates=data.get("blocked_gates", []),
             skipped_gates=data.get("skipped_gates", []),
+            failed_optional_gates=data.get("failed_optional_gates", []),
             evidence_manifest_path=data.get("evidence_manifest_path"),
         )
 

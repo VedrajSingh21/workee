@@ -4,11 +4,15 @@ Model provider abstraction and implementations for Conversational Terminal Agent
 
 from __future__ import annotations
 
+import atexit
+import base64
 import json
 import os
+import time
+import weakref
 from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass, field
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Sequence
 
 
 class ProviderError(Exception):
@@ -21,9 +25,20 @@ class ToolCall:
     call_id: str
     action_name: str
     arguments: Dict[str, Any]
+    thought_signature: Optional[bytes | str] = None
 
     def to_dict(self) -> Dict[str, Any]:
-        return asdict(self)
+        data: Dict[str, Any] = {
+            "call_id": self.call_id,
+            "action_name": self.action_name,
+            "arguments": self.arguments,
+        }
+        if self.thought_signature is not None:
+            if isinstance(self.thought_signature, (bytes, bytearray)):
+                data["thought_signature"] = base64.b64encode(bytes(self.thought_signature)).decode("ascii")
+            else:
+                data["thought_signature"] = self.thought_signature
+        return data
 
 
 @dataclass
@@ -55,6 +70,7 @@ class ProviderResponse:
     content: str
     tool_calls: List[ToolCall] = field(default_factory=list)
     finish_reason: str = "stop"
+    usage: Optional[Dict[str, int]] = None
 
 
 @dataclass
@@ -483,10 +499,21 @@ def convert_tool_definition_to_gemini_declaration(tool_def: ToolDefinition) -> D
     }
 
 
+def _extract_thought_signature(part: Any) -> Optional[bytes | str]:
+    """Extracts validated thought_signature from a candidate Part object or dict."""
+    raw_sig = part.get("thought_signature") if isinstance(part, dict) else getattr(part, "thought_signature", None)
+    if isinstance(raw_sig, (bytes, bytearray)):
+        return bytes(raw_sig)
+    if isinstance(raw_sig, str) and raw_sig:
+        return raw_sig
+    return None
+
+
 def parse_gemini_function_calls(response_obj: Any) -> List[ToolCall]:
     """
     Extracts structured ToolCall instances from a Gemini API response.
-    Handles response.function_calls, candidate parts, and dict responses cleanly.
+    Inspects candidate parts first to preserve thought_signature metadata, then falls
+    back to response.function_calls for duck-typed or mocked responses.
     Rejects missing function names, invalid JSON, and non-object arguments.
     Enforces non-empty, strictly unique call IDs across a response turn.
     """
@@ -524,52 +551,91 @@ def parse_gemini_function_calls(response_obj: Any) -> List[ToolCall]:
             return True, dict(args), None
         return False, {}, f"Function arguments must be a dictionary or JSON object, got {type(args).__name__}"
 
-    # 1. Direct function_calls attribute (e.g. google.genai response.function_calls)
-    calls = getattr(response_obj, "function_calls", None)
-    if calls:
+    def _build_tool_call(
+        fn_call: Any,
+        index: int,
+        thought_signature: Optional[bytes | str] = None,
+    ) -> ToolCall:
+        name = fn_call.get("name") if isinstance(fn_call, dict) else getattr(fn_call, "name", None)
+        name = str(name).strip() if isinstance(name, str) else (str(name).strip() if name else "")
+        raw_id = (
+            fn_call.get("id") or fn_call.get("call_id")
+            if isinstance(fn_call, dict)
+            else getattr(fn_call, "id", None) or getattr(fn_call, "call_id", None)
+        )
+        call_id = _clean_call_id(raw_id, name, index)
+        raw_args = fn_call.get("args") if isinstance(fn_call, dict) else getattr(fn_call, "args", None)
+
+        valid, parsed_args, err = _parse_args(raw_args)
+        if not valid:
+            parsed_args = {"__parse_error__": err}
+        elif not name:
+            parsed_args = {"__parse_error__": "Function name is missing or empty."}
+
+        return ToolCall(
+            call_id=call_id,
+            action_name=name,
+            arguments=parsed_args,
+            thought_signature=thought_signature,
+        )
+
+    # 1. Inspect primary candidate parts first so Part metadata (thought_signature) is preserved
+    candidates = response_obj.get("candidates") if isinstance(response_obj, dict) else getattr(response_obj, "candidates", None)
+    if isinstance(candidates, (list, tuple)) and candidates:
+        cand = candidates[0]
+        content = cand.get("content") if isinstance(cand, dict) else getattr(cand, "content", None)
+        parts = content.get("parts") if isinstance(content, dict) else getattr(content, "parts", None)
+        if isinstance(parts, (list, tuple)):
+            part_counter = 0
+            for part in parts:
+                fn_call = part.get("function_call") if isinstance(part, dict) else getattr(part, "function_call", None)
+                if fn_call is not None and (isinstance(fn_call, dict) or hasattr(fn_call, "name")):
+                    sig = _extract_thought_signature(part)
+                    tool_calls.append(_build_tool_call(fn_call, part_counter, thought_signature=sig))
+                    part_counter += 1
+            if tool_calls:
+                return tool_calls
+
+    # 2. Fallback to direct function_calls attribute (e.g. mocked responses without candidate parts)
+    calls = response_obj.get("function_calls") if isinstance(response_obj, dict) else getattr(response_obj, "function_calls", None)
+    if isinstance(calls, (list, tuple)) and calls:
         for idx, call in enumerate(calls):
-            name = getattr(call, "name", None) or (call.get("name") if isinstance(call, dict) else "")
-            name = str(name).strip() if name else ""
-            raw_id = getattr(call, "id", None) or getattr(call, "call_id", None) or (call.get("id") if isinstance(call, dict) else None)
-            call_id = _clean_call_id(raw_id, name, idx)
-            raw_args = getattr(call, "args", None) if not isinstance(call, dict) else call.get("args")
-
-            valid, parsed_args, err = _parse_args(raw_args)
-            if not valid:
-                parsed_args = {"__parse_error__": err}
-            elif not name:
-                parsed_args = {"__parse_error__": "Function name is missing or empty."}
-
-            tool_calls.append(ToolCall(call_id=call_id, action_name=name, arguments=parsed_args))
+            tool_calls.append(_build_tool_call(call, idx))
         return tool_calls
 
-    # 2. Inspect candidates and parts (candidate parts or raw dict response)
-    candidates = getattr(response_obj, "candidates", None) or (
-        response_obj.get("candidates") if isinstance(response_obj, dict) else []
-    ) or []
-    part_counter = 0
-    for cand in candidates:
-        content = getattr(cand, "content", None) or (cand.get("content") if isinstance(cand, dict) else None)
-        parts = getattr(content, "parts", None) or (content.get("parts") if isinstance(content, dict) else []) or []
-        for part in parts:
-            fn_call = getattr(part, "function_call", None) or (part.get("function_call") if isinstance(part, dict) else None)
-            if fn_call:
-                name = getattr(fn_call, "name", None) or (fn_call.get("name") if isinstance(fn_call, dict) else "")
-                name = str(name).strip() if name else ""
-                raw_id = getattr(fn_call, "id", None) or (fn_call.get("id") if isinstance(fn_call, dict) else None)
-                call_id = _clean_call_id(raw_id, name, part_counter)
-                part_counter += 1
-                raw_args = getattr(fn_call, "args", None) if not isinstance(fn_call, dict) else fn_call.get("args")
-
-                valid, parsed_args, err = _parse_args(raw_args)
-                if not valid:
-                    parsed_args = {"__parse_error__": err}
-                elif not name:
-                    parsed_args = {"__parse_error__": "Function name is missing or empty."}
-
-                tool_calls.append(ToolCall(call_id=call_id, action_name=name, arguments=parsed_args))
-
     return tool_calls
+
+
+def extract_gemini_text_content(response_obj: Any) -> str:
+    """
+    Extracts user-visible text directly from candidate content parts without
+    calling GenerateContentResponse.text (which warns when function_call parts exist).
+    Ignores thought-only parts (part.thought is True).
+    """
+    candidates = response_obj.get("candidates") if isinstance(response_obj, dict) else getattr(response_obj, "candidates", None)
+    if isinstance(candidates, (list, tuple)) and candidates:
+        cand = candidates[0]
+        content = cand.get("content") if isinstance(cand, dict) else getattr(cand, "content", None)
+        parts = content.get("parts") if isinstance(content, dict) else getattr(content, "parts", None)
+        if isinstance(parts, (list, tuple)):
+            text_chunks: List[str] = []
+            for part in parts:
+                is_thought = part.get("thought") if isinstance(part, dict) else getattr(part, "thought", False)
+                if is_thought is True:
+                    continue
+                part_text = part.get("text") if isinstance(part, dict) else getattr(part, "text", None)
+                if isinstance(part_text, str):
+                    text_chunks.append(part_text)
+            return "".join(text_chunks)
+
+    # Fallback only for mocked/non-SDK response objects (never call GenerateContentResponse.text on SDK responses)
+    resp_module = getattr(type(response_obj), "__module__", "")
+    is_sdk_response = isinstance(resp_module, str) and resp_module.startswith("google.genai")
+    if not is_sdk_response:
+        raw_text = response_obj.get("text") if isinstance(response_obj, dict) else getattr(response_obj, "text", None)
+        if isinstance(raw_text, str):
+            return raw_text
+    return ""
 
 
 def extract_gemini_system_instruction(messages: List[ChatMessage]) -> Optional[str]:
@@ -586,13 +652,16 @@ def convert_chat_messages_to_gemini_contents(messages: List[ChatMessage]) -> Lis
     Converts internal ChatMessage list to canonical Gemini Content dicts.
     Preserves:
     - user text (role="user")
-    - assistant text and function_call parts (role="model")
+    - assistant text, function_call parts, and thought_signature metadata (role="model")
     - tool / function_response parts (role="user")
     System instructions are omitted from contents (handled via types.GenerateContentConfig).
+    Malformed calls with missing names or synthetic __parse_error__ payloads are sanitized
+    so invalid arguments are never sent back to Gemini as valid tool arguments.
     Adjacent user/tool turns are merged into a single user Content object to strictly enforce
     Gemini's alternating role constraint (user -> model -> user -> model) when multiple tool calls execute.
     """
     raw_contents: List[Dict[str, Any]] = []
+    invalid_name_call_ids: set[str] = set()
 
     for msg in messages:
         if msg.role == "system":
@@ -609,19 +678,44 @@ def convert_chat_messages_to_gemini_contents(messages: List[ChatMessage]) -> Lis
                 parts.append({"text": msg.content})
             if msg.tool_calls:
                 for tc in msg.tool_calls:
+                    clean_name = (tc.action_name or "").strip()
+                    if not clean_name:
+                        if tc.call_id:
+                            invalid_name_call_ids.add(tc.call_id)
+                        parts.append({"text": "[Invalid tool call omitted: missing function name]"})
+                        continue
+
+                    # Never replay synthetic __parse_error__ dict as valid tool arguments
+                    if isinstance(tc.arguments, dict) and "__parse_error__" in tc.arguments:
+                        safe_args: Dict[str, Any] = {}
+                    elif isinstance(tc.arguments, dict):
+                        safe_args = tc.arguments
+                    else:
+                        safe_args = {}
+
                     fn_part: Dict[str, Any] = {
-                        "name": tc.action_name,
-                        "args": tc.arguments,
+                        "name": clean_name,
+                        "args": safe_args,
                     }
                     if tc.call_id:
                         fn_part["id"] = tc.call_id
-                    parts.append({"function_call": fn_part})
+                    part_entry: Dict[str, Any] = {"function_call": fn_part}
+                    if getattr(tc, "thought_signature", None) is not None:
+                        part_entry["thought_signature"] = tc.thought_signature
+                    parts.append(part_entry)
             if parts:
                 raw_contents.append({
                     "role": "model",
                     "parts": parts,
                 })
         elif msg.role == "tool":
+            if msg.tool_call_id and msg.tool_call_id in invalid_name_call_ids:
+                raw_contents.append({
+                    "role": "user",
+                    "parts": [{"text": f"Tool call failed validation: {msg.content}"}],
+                })
+                continue
+
             response_payload: Dict[str, Any] = {}
             if msg.content:
                 try:
@@ -657,31 +751,226 @@ def convert_chat_messages_to_gemini_contents(messages: List[ChatMessage]) -> Lis
     return merged_contents
 
 
+def _close_client_quietly(client: Any) -> None:
+    """Safely closes a google.genai.Client instance if it defines a callable close()."""
+    if client is None:
+        return
+    close_fn = getattr(client, "close", None)
+    if callable(close_fn):
+        try:
+            close_fn()
+        except Exception:
+            pass
+
+
+def _is_transient_transport_error(exc: Exception) -> bool:
+    """
+    Returns True ONLY for transient HTTP/transport failures safe to retry before
+    any RepoMind action runs: RemoteProtocolError, ConnectError, TimeoutException,
+    and transient HTTP 503/504 errors. Never retries auth, 400/404, 429, or safety.
+    """
+    # Check concrete httpx / httpcore / Python socket types first
+    try:
+        import httpx
+
+        if isinstance(exc, (httpx.RemoteProtocolError, httpx.ConnectError, httpx.TimeoutException)):
+            return True
+    except ImportError:
+        pass
+
+    try:
+        import httpcore
+
+        if isinstance(exc, (httpcore.RemoteProtocolError, httpcore.ConnectError, httpcore.TimeoutException)):
+            return True
+    except ImportError:
+        pass
+
+    if isinstance(exc, (ConnectionResetError, BrokenPipeError, TimeoutError)):
+        return True
+
+    # Inspect status code if present (e.g. google.genai.errors.APIError)
+    status_code = getattr(exc, "code", None)
+    if isinstance(status_code, int):
+        if status_code in (503, 504):
+            return True
+        if status_code in (400, 401, 403, 404, 429):
+            return False
+
+    err_lower = str(exc).lower()
+    # Explicitly reject permanent / non-transport categories
+    if any(
+        bad in err_lower
+        for bad in ("400", "401", "403", "404", "429", "invalid_argument", "api_key_invalid", "invalid api key", "resource_exhausted", "quota")
+    ):
+        return False
+
+    return any(
+        tok in err_lower
+        for tok in (
+            "server disconnected",
+            "remoteprotocolerror",
+            "connection reset",
+            "broken pipe",
+            "timed out",
+            "timeout",
+            "deadline exceeded",
+            "failed to connect",
+            "dns",
+            "503",
+            "504",
+            "service unavailable",
+            "gateway timeout",
+        )
+    )
+
+
 class GeminiProvider(BaseLanguageModelProvider):
     """
     Google Gemini model provider with structured tool / function calling support.
     Interacts strictly via the canonical Google GenAI SDK (google.genai).
+    Uses api_version='v1beta' to support function calling workflows.
+    Reuses a managed genai.Client per provider lifecycle and applies bounded
+    transport-only retries for transient network disconnects.
     """
 
-    def __init__(self, api_key: Optional[str] = None, model_name: str = "gemini-2.5-flash"):
-        self.api_key = api_key or os.environ.get("GEMINI_API_KEY")
+    def __init__(
+        self,
+        api_key: Optional[str] = None,
+        model_name: Optional[str] = None,
+        api_version: Optional[str] = None,
+        max_retries: int = 2,
+        retry_backoff_seconds: float = 0.25,
+        request_timeout_seconds: Optional[float] = None,
+        max_output_tokens: Optional[int] = None,
+        extra_redact_paths: Optional[Sequence[str]] = None,
+    ):
+        raw_key = api_key if api_key is not None else os.environ.get("GEMINI_API_KEY")
+        self.api_key = raw_key.strip() if isinstance(raw_key, str) else raw_key
         if not self.api_key:
             raise ProviderError(
-                "Gemini API key is required. Set the GEMINI_API_KEY environment variable."
+                "Gemini API key is required for conversational intelligence. "
+                "Set the GEMINI_API_KEY environment variable.\n"
+                "  PowerShell:  $env:GEMINI_API_KEY = 'your-key'\n"
+                "  Bash / Zsh:  export GEMINI_API_KEY='your-key'\n"
+                "Or provide via CLI: repomind chat --api-key <key>\n"
+                "For automated offline regression testing, run: repomind chat --mock-agent (or --provider mock)"
             )
-        self.model_name = model_name
+        self.model_name = model_name or os.environ.get("GEMINI_MODEL") or "gemini-2.5-flash"
+        self.api_version = api_version or os.environ.get("GEMINI_API_VERSION") or "v1beta"
+        self.max_retries = max(0, min(2, int(max_retries)))
+        self.retry_backoff_seconds = max(0.0, min(2.0, float(retry_backoff_seconds)))
+        self.request_timeout_seconds = (
+            max(0.1, float(request_timeout_seconds))
+            if request_timeout_seconds is not None
+            else None
+        )
+        self.max_output_tokens = (
+            max(1, int(max_output_tokens))
+            if max_output_tokens is not None
+            else None
+        )
+        self.extra_redact_paths = tuple(str(p) for p in (extra_redact_paths or ()) if p)
+        self._client: Optional[Any] = None
+        self._client_finalizer: Optional[weakref.finalize] = None
 
     def __repr__(self) -> str:
-        return f"GeminiProvider(model='{self.model_name}', api_key='***REDACTED***')"
+        return f"GeminiProvider(model='{self.model_name}', api_version='{self.api_version}', api_key='***REDACTED***')"
 
     def __str__(self) -> str:
         return self.__repr__()
+
+    def __enter__(self) -> "GeminiProvider":
+        return self
+
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+        self.close()
+
+    def _redact_secrets(self, text: str) -> str:
+        if not text:
+            return text
+        redacted = text
+        if self.api_key:
+            redacted = redacted.replace(self.api_key, "***REDACTED***")
+            stripped = self.api_key.strip()
+            if stripped:
+                redacted = redacted.replace(stripped, "***REDACTED***")
+        for path_val in getattr(self, "extra_redact_paths", ()):
+            if path_val:
+                redacted = redacted.replace(path_val, "***HOST_PATH***")
+                redacted = redacted.replace(path_val.replace("\\", "/"), "***HOST_PATH***")
+                redacted = redacted.replace(path_val.replace("/", "\\"), "***HOST_PATH***")
+        return redacted
+
+    def _get_client(self, genai_module: Any, types_module: Any) -> Any:
+        if self._client is None:
+            http_opts_kwargs: Dict[str, Any] = {"api_version": self.api_version}
+            if self.request_timeout_seconds is not None:
+                http_opts_kwargs["timeout"] = int(self.request_timeout_seconds * 1000)
+            client = genai_module.Client(
+                api_key=self.api_key,
+                http_options=types_module.HttpOptions(**http_opts_kwargs),
+            )
+            self._client = client
+            self._client_finalizer = weakref.finalize(self, _close_client_quietly, client)
+        return self._client
+
+    def close(self) -> None:
+        """Closes and releases the cached genai.Client transport pool."""
+        finalizer = getattr(self, "_client_finalizer", None)
+        if finalizer is not None and getattr(finalizer, "alive", False):
+            finalizer()
+        elif getattr(self, "_client", None) is not None:
+            _close_client_quietly(self._client)
+        self._client = None
+        self._client_finalizer = None
+
+    def _raise_classified_transport_error(self, exc: Exception) -> None:
+        err_msg = self._redact_secrets(str(exc))
+        err_lower = err_msg.lower()
+        status_code = getattr(exc, "code", None)
+
+        if status_code == 429 or "429" in err_msg or "resource_exhausted" in err_lower or "quota" in err_lower:
+            raise ProviderError(
+                f"Gemini API quota exhausted (HTTP 429). Please verify quota or retry later: {err_msg}"
+            ) from None
+        if (
+            status_code in (401, 403)
+            or "401" in err_msg
+            or "403" in err_msg
+            or "invalid api key" in err_lower
+            or "api_key_invalid" in err_lower
+        ):
+            raise ProviderError(
+                f"Gemini API authentication failed (HTTP 401/403). Please verify that GEMINI_API_KEY is valid: {err_msg}"
+            ) from None
+        if status_code in (400, 404) or "400" in err_msg or "404" in err_msg or "invalid_argument" in err_lower:
+            raise ProviderError(f"Gemini API rejected the request (HTTP {status_code or '400/404'}): {err_msg}") from None
+        if status_code in (503, 504) or "503" in err_msg or "504" in err_msg or "service unavailable" in err_lower or "gateway timeout" in err_lower:
+            raise ProviderError(
+                f"Gemini API service temporarily unavailable (HTTP {status_code or '503/504'}): {err_msg}"
+            ) from None
+        if "timeout" in err_lower or "timed out" in err_lower or "deadline" in err_lower:
+            raise ProviderError(f"Gemini API request timed out: {err_msg}") from None
+        if (
+            "server disconnected" in err_lower
+            or "remoteprotocolerror" in err_lower
+            or "disconnected" in err_lower
+            or "connection reset" in err_lower
+            or "broken pipe" in err_lower
+        ):
+            raise ProviderError(
+                f"Gemini API transport disconnect (server closed connection without response): {err_msg}"
+            ) from None
+        if "connection" in err_lower or "failed to connect" in err_lower or "dns" in err_lower:
+            raise ProviderError(f"Gemini API network connection failure: {err_msg}") from None
+        raise ProviderError(f"Gemini API call failed: {err_msg}") from None
 
     def generate_chat_response(
         self,
         messages: List[ChatMessage],
         available_tools: List[ToolDefinition],
-        temperature: float = 0.0,
+        temperature: float = 0.2,
     ) -> ProviderResponse:
         # Build tool declarations
         declarations = [convert_tool_definition_to_gemini_declaration(t) for t in available_tools]
@@ -692,18 +981,17 @@ class GeminiProvider(BaseLanguageModelProvider):
         except ImportError as exc:
             raise ProviderError(
                 "The canonical Google GenAI SDK ('google-genai') is not installed. "
-                "Install it with: pip install google-genai"
+                "Install it with: pip install google-genai or pip install .[agent]"
             ) from exc
 
+        # Prepare request payload outside retry loop
         try:
-            client = genai.Client(api_key=self.api_key)
-
-            # Extract system instruction for config
             system_instruction = extract_gemini_system_instruction(messages)
-
             config_kwargs: Dict[str, Any] = {
                 "temperature": temperature,
             }
+            if self.max_output_tokens is not None:
+                config_kwargs["max_output_tokens"] = self.max_output_tokens
             if system_instruction:
                 config_kwargs["system_instruction"] = system_instruction
             if declarations:
@@ -711,26 +999,86 @@ class GeminiProvider(BaseLanguageModelProvider):
                 config_kwargs["automatic_function_calling"] = types.AutomaticFunctionCallingConfig(disable=True)
 
             config = types.GenerateContentConfig(**config_kwargs)
-
-            # Convert messages to structured contents
             contents = convert_chat_messages_to_gemini_contents(messages)
-            resp = client.models.generate_content(
-                model=self.model_name,
-                contents=contents,
-                config=config,
-            )
-
-            tool_calls = parse_gemini_function_calls(resp)
-            text_content = resp.text if hasattr(resp, "text") and resp.text else ""
-            return ProviderResponse(content=text_content, tool_calls=tool_calls)
-
         except ProviderError:
             raise
         except Exception as exc:
-            err_msg = str(exc)
-            if self.api_key:
-                err_msg = err_msg.replace(self.api_key, "***REDACTED***")
-            raise ProviderError(f"Gemini API call failed: {err_msg}") from None
+            raise ProviderError(
+                f"Gemini request preparation error: {self._redact_secrets(str(exc))}"
+            ) from None
+
+        # Execute transport call with bounded retry (max 2 retries on transient transport errors only)
+        resp: Any = None
+        for attempt in range(self.max_retries + 1):
+            try:
+                client = self._get_client(genai, types)
+                resp = client.models.generate_content(
+                    model=self.model_name,
+                    contents=contents,
+                    config=config,
+                )
+                break
+            except ProviderError:
+                raise
+            except Exception as exc:
+                if _is_transient_transport_error(exc) and attempt < self.max_retries:
+                    # Reset potentially stale/half-closed connection pool before retrying
+                    self.close()
+                    delay = min(1.0, self.retry_backoff_seconds * (2 ** attempt))
+                    if delay > 0:
+                        time.sleep(delay)
+                    continue
+                self._raise_classified_transport_error(exc)
+
+        # Parse response separately so parsing errors are never misclassified as transport errors
+        try:
+            tool_calls = parse_gemini_function_calls(resp)
+            text_content = extract_gemini_text_content(resp)
+
+            usage_data: Optional[Dict[str, int]] = None
+            raw_usage = resp.get("usage_metadata") if isinstance(resp, dict) else getattr(resp, "usage_metadata", None)
+            if raw_usage is not None:
+                p_tok = raw_usage.get("prompt_token_count") if isinstance(raw_usage, dict) else getattr(raw_usage, "prompt_token_count", None)
+                c_tok = raw_usage.get("candidates_token_count") if isinstance(raw_usage, dict) else getattr(raw_usage, "candidates_token_count", None)
+                t_tok = raw_usage.get("total_token_count") if isinstance(raw_usage, dict) else getattr(raw_usage, "total_token_count", None)
+                if (
+                    isinstance(p_tok, int) and not isinstance(p_tok, bool)
+                    and isinstance(c_tok, int) and not isinstance(c_tok, bool)
+                ):
+                    total_val = (
+                        t_tok
+                        if isinstance(t_tok, int) and not isinstance(t_tok, bool)
+                        else p_tok + c_tok
+                    )
+                    usage_data = {
+                        "input_tokens": p_tok,
+                        "output_tokens": c_tok,
+                        "total_tokens": total_val,
+                    }
+
+            if not text_content and not tool_calls:
+                candidates = resp.get("candidates") if isinstance(resp, dict) else getattr(resp, "candidates", None)
+                if isinstance(candidates, (list, tuple)) and candidates:
+                    finish_reason = (
+                        candidates[0].get("finish_reason", "")
+                        if isinstance(candidates[0], dict)
+                        else getattr(candidates[0], "finish_reason", "")
+                    )
+                    if str(finish_reason).upper() in ("SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT"):
+                        return ProviderResponse(
+                            content="The model response was blocked by safety filters. Please rephrase your query.",
+                            tool_calls=[],
+                            finish_reason="safety",
+                            usage=usage_data,
+                        )
+
+            return ProviderResponse(content=text_content, tool_calls=tool_calls, usage=usage_data)
+        except ProviderError:
+            raise
+        except Exception as exc:
+            raise ProviderError(
+                f"Gemini response parsing error: {self._redact_secrets(str(exc))}"
+            ) from None
 
 
 def get_provider(

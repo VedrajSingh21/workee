@@ -216,6 +216,7 @@ class QualityValidationEngine:
         failed_mandatory: List[str] = []
         blocked_gates: List[str] = []
         skipped_gates: List[str] = []
+        failed_optional_gates: List[str] = []
 
         mandatory_gates = [g.gate_id for g in self.gates if g.is_mandatory]
         for gate in self.gates:
@@ -229,21 +230,31 @@ class QualityValidationEngine:
             elif res.state in (GateState.FAIL, GateState.ERROR):
                 if gate.is_mandatory:
                     failed_mandatory.append(gate.gate_id)
+                elif gate.gate_id == "G4":
+                    failed_optional_gates.append(gate.gate_id)
             elif res.state == GateState.BLOCKED:
                 blocked_gates.append(gate.gate_id)
                 if gate.is_mandatory:
                     failed_mandatory.append(gate.gate_id)
+                elif gate.gate_id == "G4":
+                    failed_optional_gates.append(gate.gate_id)
             elif res.state == GateState.SKIPPED:
                 skipped_gates.append(gate.gate_id)
                 if gate.is_mandatory:
                     failed_mandatory.append(gate.gate_id)
+                elif gate.gate_id == "G4":
+                    failed_optional_gates.append(gate.gate_id)
             elif res.state == GateState.NOT_RUN:
                 if gate.is_mandatory:
                     failed_mandatory.append(gate.gate_id)
 
-        # Overall task state: PASS if and only if EVERY mandatory gate is PASS
+        # Overall task state: PASS iff every mandatory gate passed AND enabled G4 passed (NOT_RUN stays non-blocking)
         all_mandatory_passed = all(gid in passed_mandatory for gid in mandatory_gates)
-        overall_state = GateState.PASS if all_mandatory_passed and len(failed_mandatory) == 0 else GateState.FAIL
+        overall_state = (
+            GateState.PASS
+            if all_mandatory_passed and len(failed_mandatory) == 0 and len(failed_optional_gates) == 0
+            else GateState.FAIL
+        )
 
         return TaskValidationResult(
             task_manifest=manifest,
@@ -253,6 +264,7 @@ class QualityValidationEngine:
             failed_mandatory_gates=failed_mandatory,
             blocked_gates=blocked_gates,
             skipped_gates=skipped_gates,
+            failed_optional_gates=failed_optional_gates,
         )
 
     def validate_all(

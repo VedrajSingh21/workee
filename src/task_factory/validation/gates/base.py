@@ -116,3 +116,31 @@ def build_gate_subprocess_environment(base_env: Optional[Dict[str, str]] = None)
 
     env["TERM"] = env.get("TERM", "dumb")
     return env
+
+
+def build_g4_allowlisted_env(
+    *,
+    home_dir: str,
+    tmp_dir: str,
+    pythonpath: str = "src",
+    path_env: Optional[str] = None,
+) -> Dict[str, str]:
+    """
+    Constructs a strictly allowlisted environment for G4 blind-solver and verification
+    subprocesses. NEVER inherits or copies os.environ, host secrets, or API keys.
+    """
+    safe_path = path_env if path_env is not None else "/usr/local/bin:/usr/bin:/bin"
+    return {
+        "PATH": safe_path,
+        "PYTHONPATH": pythonpath,
+        "HOME": home_dir,
+        "TMPDIR": tmp_dir,
+        "TEMP": tmp_dir,
+        "TMP": tmp_dir,
+        "LANG": "C.UTF-8",
+        "LC_ALL": "C.UTF-8",
+        "TERM": "dumb",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONNOUSERSITE": "1",
+        "PIP_NO_CACHE_DIR": "1",
+    }

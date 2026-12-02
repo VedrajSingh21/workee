@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -396,7 +397,17 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     validate_parser.add_argument(
         "--enable-blind-solver",
         action="store_true",
-        help="Enable blind solver validation gate G4 (must fail if no solver is configured)",
+        help="Enable blind solver validation gate G4 (must fail if no solver or Linux Docker isolation is configured)",
+    )
+    validate_parser.add_argument(
+        "--g4-private-dir",
+        default=None,
+        help="Separate directory for private G4 evidence (raw candidate patches, solver transcripts, and feature failure logs)",
+    )
+    validate_parser.add_argument(
+        "--g4-image-digest",
+        default=None,
+        help="Expected pinned sha256 digest of the dedicated G4 Docker image (overrides TASK_FACTORY_G4_IMAGE_DIGEST and provenance manifest)",
     )
     validate_parser.add_argument(
         "--overwrite",
@@ -408,6 +419,24 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
         action="store_true",
         help="Output result as JSON to stdout",
     )
+
+    # certify-g4 subcommand (Linux Docker runtime certification harness)
+    cert_parser = subparsers.add_parser(
+        "certify-g4",
+        parents=[config_parent],
+        help="Run fail-closed Linux Docker runtime certification for G4 Blind Solver.",
+        description="Execute reproducible Linux Docker runtime certification checks for G4 Blind Solver.",
+    )
+    cert_parser.add_argument("--intake-dir", default=None, help="Intake Click repo path")
+    cert_parser.add_argument("--dockerfile", default="docker/g4/Dockerfile.g4", help="Approved G4 Dockerfile path")
+    cert_parser.add_argument("--image-ref", default="coding-task-factory-g4-base:click-934813e4", help="G4 Docker image tag")
+    cert_parser.add_argument("--expected-image-digest", default=None, help="Pinned sha256 digest of built G4 image")
+    cert_parser.add_argument("--base-image-digest", default=None, help="Pinned sha256 digest of python base image")
+    cert_parser.add_argument("--provenance-path", default=None, help="Path to g4_image_provenance.json")
+    cert_parser.add_argument("--build-image", action="store_true", help="Build G4 image before running certification probes")
+    cert_parser.add_argument("--output-dir", default=None, help="Output directory for sanitized JSON & Markdown certification reports")
+    cert_parser.add_argument("--private-dir", default=None, help="Separate directory for private G4 certification trace logs")
+    cert_parser.add_argument("--json", action="store_true", help="Output certification report JSON to stdout")
 
     # tasks subcommand (list & inspect)
     tasks_parser = subparsers.add_parser(
@@ -1233,7 +1262,33 @@ def main(argv: list[str] | None = None) -> int:
                 "skip_baseline_regression": args.skip_baseline_regression,
                 "enable_mutation_testing": args.enable_mutation_testing,
                 "enable_blind_solver": args.enable_blind_solver,
+                "repo_id": repo_id,
             }
+            if getattr(args, "g4_private_dir", None):
+                options["g4_private_dir"] = str(Path(args.g4_private_dir).resolve())
+            if args.enable_blind_solver:
+                from task_factory.validation.blind_sandbox import (
+                    G4_IMAGE_DIGEST_ENV_VAR,
+                    DockerG4SandboxRunner,
+                )
+                from task_factory.validation.blind_solver import GeminiBlindSolver
+
+                options["blind_sandbox_runner"] = DockerG4SandboxRunner(
+                    expected_image_digest=(
+                        getattr(args, "g4_image_digest", None)
+                        or os.environ.get(G4_IMAGE_DIGEST_ENV_VAR)
+                        or None
+                    ),
+                    provenance_path=(cfg.workspace_root / "validation" / "g4_image_provenance.json").resolve(),
+                    require_image_digest=True,
+                )
+                options["blind_solver"] = GeminiBlindSolver(
+                    extra_redact_paths=[
+                        str(cfg.workspace_root.resolve()),
+                        str(tasks_dir),
+                        str(intake_dir),
+                    ]
+                )
 
             report = engine.validate_all(task_filter=args.task, options=options)
             write_validation_report_atomic(output_file, report, overwrite=True)
@@ -1278,6 +1333,67 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as exc:
             print(f"UNEXPECTED ERROR: {exc}", file=sys.stderr)
             return 1
+
+    elif args.command == "certify-g4":
+        from task_factory.validation.g4_certification import (
+            CertificationStatus,
+            G4CertificationHarness,
+            write_certification_reports,
+        )
+
+        commit_target = cfg.pinned_commits.get(cfg.default_repo, "934813e4d421071a1b3db3973c02fe2721359a6e")
+        intake_dir = (
+            Path(args.intake_dir).resolve()
+            if getattr(args, "intake_dir", None)
+            else (cfg.intake_dir / cfg.default_repo).resolve()
+        )
+        harness = G4CertificationHarness(
+            workspace_root=cfg.workspace_root,
+            intake_dir=intake_dir,
+            dockerfile_path=Path(args.dockerfile).resolve(),
+            image_ref=args.image_ref,
+            expected_image_digest=getattr(args, "expected_image_digest", None),
+            base_image_digest=getattr(args, "base_image_digest", None),
+            provenance_path=Path(args.provenance_path).resolve() if getattr(args, "provenance_path", None) else None,
+            build_image=bool(getattr(args, "build_image", False)),
+            base_commit=commit_target,
+        )
+        report, private_traces = harness.run()
+        out_dir = (
+            Path(args.output_dir).resolve()
+            if getattr(args, "output_dir", None)
+            else (cfg.workspace_root / "validation" / "g4_certification" / report.cert_run_id).resolve()
+        )
+        priv_dir = (
+            Path(args.private_dir).resolve()
+            if getattr(args, "private_dir", None)
+            else (cfg.workspace_root / "validation" / "private" / "g4_certification").resolve()
+        )
+        json_path, md_path, priv_path = write_certification_reports(
+            report,
+            private_traces,
+            output_dir=out_dir,
+            private_dir=priv_dir,
+        )
+        if args.json:
+            print(serialize_validation_json(report.to_dict()))
+        else:
+            print(f"G4 LINUX DOCKER CERTIFICATION: {report.status.value}")
+            print(f"  Run ID:             {report.cert_run_id}")
+            print(f"  Execution Mode:     {report.execution_mode}")
+            print(f"  Live Certified:     {report.live_certification_verified}")
+            print(f"  Public JSON:        {json_path}")
+            print(f"  Summary Markdown:   {md_path}")
+            print(f"  Private Trace JSON: {priv_path}")
+            if report.failure_diagnostics:
+                print("  Diagnostics:")
+                for diag in report.failure_diagnostics:
+                    print(f"    - {diag}")
+        if report.status == CertificationStatus.PASS and report.live_certification_verified:
+            return 0
+        if report.status == CertificationStatus.BLOCKED:
+            return 2
+        return 1
 
     elif args.command == "tasks":
         tasks_dir = Path(args.tasks_dir).resolve() if getattr(args, "tasks_dir", None) else cfg.tasks_dir.resolve()
