@@ -1,9 +1,10 @@
-# RepoMind (Coding Task Factory)
+# Workee (Coding Task Factory)
 
 A unified repository intelligence, feature discovery, task engineering, and verification-first benchmark task factory framework.
 
-Primary Executable: `repomind`<br>
-Backward-Compatible Alias: `task-factory`
+Primary Executable: `workee`<br>
+Backward-Compatible Aliases: `repomind`, `task-factory`<br>
+Python Distribution Package: `coding-task-factory` (`src/task_factory/`)
 
 ---
 
@@ -14,7 +15,7 @@ Modern coding-agent benchmarks (such as SWE-bench, HumanEval, and synthetic prob
 2. **Brittle Synthetic Problems:** Synthetic puzzles fail to replicate the architectural depth, multi-file interactions, and backwards-compatibility constraints of mature codebases.
 3. **Flawed Evaluation Harnesses:** Many benchmark tasks suffer from underspecified instructions, weak test suites that allow vacuous passes, or unpinned dependencies that break over time.
 
-**Coding Task Factory** addresses these limitations by establishing a reproducible, verification-first pipeline. Rather than generating static puzzle tasks, the factory anchors on established open-source repositories at exact, pinned Git commits. It identifies substantive, previously unimplemented feature opportunities, develops reference solutions and comprehensive regression suites, packages them into standard [Harbor 0.25.x](https://github.com/laude-institute/harbor) benchmark containers, and verifies task integrity through multi-stage empirical execution gates.
+**Workee** (originally built under Coding Task Factory / RepoMind) addresses these limitations by establishing a reproducible, verification-first pipeline. Rather than generating static puzzle tasks, the factory anchors on established open-source repositories at exact, pinned Git commits. It identifies substantive, previously unimplemented feature opportunities, develops reference solutions and comprehensive regression suites, packages them into standard [Harbor 0.25.x](https://github.com/laude-institute/harbor) benchmark containers, and verifies task integrity through multi-stage empirical execution gates.
 
 ---
 
@@ -38,13 +39,17 @@ Target Repository (Pinned SHA)
 [Stage 4] Reference Solution & Feature Test Authoring
   │       Unified patch generation and comprehensive test suite
   ▼
-[Stage 5] Empirical Verification Gates
-  │       ├── Gate G1 (Negative / NOP Check): Unpatched code fails tests (API-surface absence or behavioral failure)
-  │       ├── Gate G2 (Positive / Oracle Check): Patched code passes tests
-  │       └── Gate G3 (Regression Check): Full existing test suite passes
+[Stage 5] Empirical Verification Gates (G0–G6)
+  │       ├── G0 (Baseline Integrity): Unmodified repo passes full baseline suite
+  │       ├── G1 (Negative / NOP Check): Unpatched code fails feature tests behaviorally
+  │       ├── G2 (Positive / Oracle Check): Patched code passes feature + regression tests
+  │       ├── G3 (Diff-Scoped Mutation Testing): Optional; NOT_RUN by default; uses DiffScopedMutationEngine when enabled
+  │       ├── G4 (Blind Solver Validation): Optional; fail-closed Linux Docker isolation
+  │       ├── G5 (Feature Novelty): Verifies behavior is absent in baseline
+  │       └── G6 (Task Distinctness): Prevents duplicate or cosmetic variants
   ▼
-[Stage 6] Harbor Task Packaging & CI Validation
-          Packaging task.toml, Docker environment, tests, and verifier
+[Stage 6] Harbor 0.25.x Packaging & CI Certification
+          Harbor task.toml, Dockerfiles, tests, CI smoke runner, and G4 Docker certification
 ```
 
 ---
@@ -54,42 +59,65 @@ Target Repository (Pinned SHA)
 To maintain technical credibility, all capabilities are explicitly classified into operational tiers with precise evidence boundaries:
 
 ### VERIFIED (Implemented, Tested & Empirically Validated)
-- **Repository Intake Engine:** Reusable production service (`src/task_factory/`) for immutable commit checkout, approved repository registry enforcement (`click`, `zod`, `jsoncpp`), strict 40-character hexadecimal commit validation, detached HEAD checkout verification, safe non-destructive workspace handling, atomic provenance emission, and CLI (`task-factory intake`). Validated by a deterministic unit test suite (`tests/unit/`).
-- **Repository AST & Public API Analyzer (Python / Click):** Dedicated structural and API intelligence component (`src/task_factory/analyzers/`) providing standard-library Python AST parsing, symbol visibility resolution corroborated against `click/__init__.py` package exports, inheritance and decorator extraction, test file mapping, 7 cataloged extension points (Option, Parameter, Command, Group, Context, ParamType, OptionParser), prohibited-path assertion, atomic serialization to `workspace/analysis/click/<commit_sha>/analysis.json`, and CLI integration (`task-factory analyze`). Validated with 100% pass rate across dedicated unit tests and verified deterministic byte-for-byte serialization.
-- **Feature Opportunity Discovery Engine (Python / Click):** Deterministic, evidence-backed capability gap discovery pipeline (`src/task_factory/discovery/`) consuming Phase 5A intake provenance and Phase 5B AST analysis. Extracts architectural signals, generates hypotheses, verifies baseline novelty against the clean pinned Click checkout, strictly rejects candidate overlaps (`CANDIDATE_1_OVERLAP`), already implemented features (`ALREADY_IMPLEMENTED`), cosmetic aliases (`NOT_SUBSTANTIVE`), and unbounded scopes (`UNBOUNDED_IMPLEMENTATION`). Computes an explainable 0–100 ranking score across 6 dimensions, serializes atomic JSON to `workspace/discovery/click/<commit_sha>/opportunities.json`, and integrates via CLI (`task-factory discover`).
-- **Task Specification Generator (Python / Click):** Deterministic blueprint generation engine (`src/task_factory/specification/`) converting validated feature opportunities into comprehensive coding task specifications. Features strict input validation and provenance verification, stable fingerprint-based task IDs (zero timestamps, zero randomness), distinctness auditing, and structured Click specification building. Serializes atomic JSON to `workspace/task_specs/click/<commit_sha>/task_specs.json` and integrates via CLI (`task-factory generate-specs`). Validated across comprehensive unit tests.
-- **Reference Solution Generator (Python / Click):** Modular engine (`src/task_factory/solutions/`) producing minimal, surgical, reproducible reference implementation patches against the pinned repository baseline (`934813e4d421071a1b3db3973c02fe2721359a6e`). Features pluggable repository adapters (`ClickSolutionAdapter`), strict input provenance validation, prohibited host path assertions, deterministic diff generation via `difflib.unified_diff`, and isolated patch application verification via disposable Git worktrees without touching the baseline intake checkout. Generates solution bundles (`implementation.patch`, `solution.json`, `validation.json`). Integrates via CLI (`task-factory generate-solutions`).
-- **Substantive Benchmark Task Portfolio (5 Packaged Tasks, 86 Feature Tests):**
-  1. `tasks/click_mutually_exclusive_options/`: Declarative `mutually_exclusive` parameter validation across command options (40 pytest-collected feature & regression tests).
-  2. `tasks/click_option_dependent/`: Parameter dependency validation via `depends_on` requiring prerequisite options (12 pytest-collected feature & regression tests).
-  3. `tasks/click_deprecation_metadata/`: Formal `deprecated` parameter lifecycle metadata, warning emissions, and formatted help output (7 pytest-collected feature & regression tests).
-  4. `tasks/click_group_fuzzy_suggestion/`: Intelligent did-you-mean fuzzy command suggestions upon typo invocation on `click.Group` (7 pytest-collected feature & regression tests).
-  5. `tasks/click_duration_type/`: First-class `DurationParamType` supporting ISO-8601, human-friendly compound durations, and unit suffixes converting to `datetime.timedelta` (20 pytest-collected feature & regression tests).
-  *Portfolio Total:* Exactly **86 collected feature tests** across all 5 substantive benchmark packages. All 5 packages pass Harbor linting with zero defects, satisfy all quality validation gates G0–G6 locally, and apply cleanly.
-- **Infrastructure Smoke Test:**
-  - `tasks/harbor_smoke_test/`: Lightweight container verification task packaged under Harbor 0.25.x format to validate Docker environment execution, test harnesses, and verifier scoring independently of substantive benchmark logic.
-- **Workflow Verifier Test Harness:** Dedicated CI test harness (`tests/ci/test_workflow_verifier.py`) providing 31 positive and negative test cases verifying ISO-8601 UTC timestamp ordering, single-directory discovery, and strict reward extraction.
-- **Click 8.1.8 Baseline Reproducibility:** Exact test collection of 650 items (637 passed, 12 skipped, 1 xfailed, 0 failed) verified against pinned commit `934813e4d421071a1b3db3973c02fe2721359a6e` under Python 3.12 (documented in `evidence/baseline.log` and `evidence/baseline_click.json`).
-- **Target Repository Pinning:** Strict repository configuration schema (`config/repository.yaml`) enforcing 40-character commit SHAs, test framework specifications, and environment dependencies.
+- **Repository Intake Engine:** Reusable production service (`src/task_factory/intake.py`) for immutable commit checkout, approved repository registry enforcement (`click`, `zod`, `jsoncpp`), strict 40-character hexadecimal commit validation, detached HEAD checkout verification, safe non-destructive workspace handling, atomic provenance emission, and CLI (`workee intake` / aliases `repomind intake`, `task-factory intake`).
+- **Repository AST & Public API Analyzer (Python / Click):** Dedicated structural and API intelligence component (`src/task_factory/analyzers/`) providing standard-library Python AST parsing, symbol visibility resolution corroborated against `click/__init__.py` exports, inheritance/decorator extraction, test file mapping, 7 cataloged extension points, atomic serialization to `workspace/analysis/click/<commit_sha>/analysis.json`, and CLI integration (`workee analyze`).
+- **Feature Opportunity Discovery Engine (Python / Click):** Deterministic capability-gap discovery (`src/task_factory/discovery/`) extracting architectural signals, verifying baseline novelty against the pinned Click checkout, rejecting overlaps/duplicates/cosmetic edits, scoring opportunities across 6 dimensions, and writing `workspace/discovery/click/<commit_sha>/opportunities.json` (`workee discover`).
+- **Task Specification, Solution & Feature Test Synthesis (Python / Click):** Blueprint generation (`src/task_factory/specification/` -> `workee generate-specs`), minimal surgical diff generation (`src/task_factory/solutions/` -> `workee generate-solutions`), and behavioral test synthesis (`src/task_factory/feature_tests/` -> `workee generate-tests`) emitting structured intermediate artifacts for `3` automated Click specs under `workspace/`.
+- **Substantive Benchmark Task Portfolio (5 Packaged Harbor 0.25.x Tasks — 97 Feature Tests in Local Working Tree; 86 on Remote `origin/main` `22e9fff`):**
+  1. `tasks/click_mutually_exclusive_options/`: Declarative `mutually_exclusive` parameter validation across command options (`42` pytest tests locally; `40` on `origin/main`).
+  2. `tasks/click_option_dependent/`: Parameter dependency validation via `depends_on` / `requires` prerequisite options (`15` pytest tests locally; `12` on `origin/main`).
+  3. `tasks/click_deprecation_metadata/`: Formal `deprecated` parameter lifecycle metadata, warning emissions, and formatted help output (`9` pytest tests locally; `7` on `origin/main`).
+  4. `tasks/click_group_fuzzy_suggestion/`: Intelligent did-you-mean fuzzy command suggestions upon typo invocation on `click.Group` (`8` pytest tests locally; `7` on `origin/main`).
+  5. `tasks/click_duration_type/`: First-class `Duration` (`DurationParamType`) supporting ISO-8601, compound durations, and unit suffixes converting to `datetime.timedelta` (`23` pytest tests locally; `20` on `origin/main`).
+  *Portfolio Status & Synchronization Distinction:* The **local working tree** contains **97 AST-discovered feature tests** across these 5 packages (not yet pushed to remote `main`). On remote `origin/main` (`22e9fffa4e87ade3d51bd773efc2712dd21f150b`), these 5 packages (`86` feature tests) plus `tasks/harbor_smoke_test` passed historical Ubuntu CI (`46853108215`: `harbor lint`, `G0`/`G1`/`G2`/`G5`/`G6`, and live containerized Harbor `oracle` runs with `reward = 1.0`).
+- **Validation Gates & G4 Linux Docker Certification:**
+  - Unified multi-gate validation (`workee validate`) executes mandatory gates `G0` (Baseline Integrity), `G1` (NOP), `G2` (Oracle), `G5` (Feature Novelty), and `G6` (Task Distinctness), plus optional `G3` (Diff-Scoped Mutation Testing — disabled / `NOT_RUN` by default; attaches the built-in `DiffScopedMutationEngine` from `src/task_factory/validation/mutation.py` when `--enable-mutation-testing` is passed) and `G4` (Blind Solver Validation — `--enable-blind-solver`, failing closed without Linux Docker isolation).
+  - Historical G4 Live Linux Docker Certification (`workee certify-g4` / `repomind certify-g4` / `scripts/certify_g4_docker.py` / `.github/workflows/g4-linux-certification.yml`) verified **11/11 checks `PASS`** (`status = PASS`, `execution_mode = LIVE_DOCKER`, `live_certification_verified = true`, Run [`46854964373`](https://github.com/VedrajSingh21/workee/actions/runs/46854964373) on baseline commit `22e9fffa4e87ade3d51bd773efc2712dd21f150b`).
+- **Conversational Agent & Layered Knowledge Extensions:**
+  - Terminal agent (`workee`, `workee chat`, `workee agent`; aliases `repomind`, `task-factory`) defaults to the offline deterministic `mock` provider (`MockProvider`); explicit Gemini usage (`--provider gemini`, `WORKEE_PROVIDER=gemini`, or `REPOMIND_PROVIDER=gemini`) requires `GEMINI_API_KEY` and fails closed with no silent fallback.
+  - Enforces workspace path confinement in `inspect_workspace` / `review_workspace`, overwrite protection for `validate_tasks`, `[y/N]` confirmation on state-modifying actions, layered local knowledge packs (`workee knowledge`), and AST repository indexing.
+- **Infrastructure Smoke Test & Historical Remote CI (`Harbor 0.25 Smoke Test Runner`):**
+  - `tasks/harbor_smoke_test/`: Minimal container verification task under Harbor 0.25.x.
+  - `.github/workflows/harbor_smoke_test.yml`: Full Ubuntu CI pipeline verified historically on `22e9fff` in Run [`46853108215`](https://github.com/VedrajSingh21/workee/actions/runs/46853108215) (`31/31` workflow verifier invariants, `390 passed, 2 skipped` unit tests, `5/5` quality validation orchestration, `6/6` Harbor lints, and `6/6` containerized Harbor `oracle` executions with `reward = 1.0`).
+- **Current Local Verification Status:**
+  - Verified on current local working tree: `523 passed, 1 skipped` (`tests/unit`, `tests/ci/test_workflow_verifier.py`, and `tests/integration/test_factory_pipeline_integration.py` on Python 3.12 + `pytest 8.3.4`; live Gemini API turn skipped without `GEMINI_API_KEY`) and `workee config validate` (`repomind config validate`) exits `0`.
+  - Isolated `pytest>=9.0.3` verification (`pytest 9.2.0` on Python 3.12.14) verified `31/31` workflow verifier checks and `5/5 ALL_PASSED` across both `validate` and `validate --enable-mutation-testing` (`G3` scores `0.8333`–`1.0000`).
+  - Historical pre-Phase-3 local G3 remediation run (`val_20261202_g3_remediation`, `2026-12-01`) passed `5/5` tasks (`0.8333`–`1.0000`) with `DiffScopedMutationEngine`; remote CI/Harbor Oracle (`6/6`) and G4 Linux Docker re-runs are verified per commit SHA in GitHub Actions.
+- **Click 8.1.8 Baseline Reproducibility:** Exact test collection of `650` items (`637 passed, 12 skipped, 1 xfailed, 0 failed`) verified against pinned commit `934813e4d421071a1b3db3973c02fe2721359a6e` (`evidence/baseline.log`, `evidence/baseline_click.json`).
+- **Target Repository Pinning:** Repository metadata (`config/repository.yaml`) and runtime defaults (`config/task_factory.toml`) enforce 40-character commit SHAs.
 
 ### SCOPE & CAPABILITY BOUNDARIES
-- **Backend Implementation Focus:** Full static AST analysis, automated opportunity discovery, specification generation, and patch synthesis are currently implemented and verified specifically for Python (`click`). While the intake registry (`src/task_factory/registry.py`) defines target specifications and commit rules for TypeScript (`zod`) and C++ (`jsoncpp`), Zod and JsonCpp are intake-approved targets, not fully supported automated task generation backends.
-- **Offline Provider Characteristics:** The default agent provider (`MOCK`) is a deterministic, offline rule-based action provider designed for reproducible validation and testing without external network calls. It is not an open-ended conversational large language model. Real LLM capabilities (e.g. Gemini) are purely optional and require explicit user configuration (`--enable-llm` and `GEMINI_API_KEY`).
-- **Remote Oracle Execution Evidence:** Tasks 1–4 and the smoke test have completed containerized Oracle validation with verified reward `1.0` in remote GitHub Actions CI. Task 5 (`click_duration_type`) has completed full local validation and Harbor linting, with containerized remote CI Oracle trial integrated in Phase 16.
+- **Backend Implementation Focus:** Full static AST analysis, automated opportunity discovery, specification generation, patch synthesis, and test synthesis are implemented specifically for Python (`click`). While `src/task_factory/registry.py` approves `zod` and `jsoncpp` for intake/commit-pinning rules, automated generation/validation adapters for Zod and JsonCpp are not implemented.
+- **Automated Synthesis vs. Curated Packages:** `workee generate-specs`, `generate-solutions`, and `generate-tests` emit intermediate artifacts for `3` Click specs into `workspace/`; CLI does not expose an automated `package` command to assemble full Harbor `tasks/<id>/` directories directly.
+- **Offline Provider & Optional Gemini Usage:** The deterministic `mock` agent provider runs completely offline as the default for `repomind`, `repomind chat`, and `repomind agent`. Explicit Gemini selection (`--provider gemini`, `REPOMIND_PROVIDER=gemini`, or live G4 blind-solver runs) requires `GEMINI_API_KEY` and fails closed without silent fallback; no live `GEMINI_API_KEY` blind-solve benchmark pass has been executed across the 5 tasks (historical G4 live Docker certification `46854964373` verified container/isolation invariants using `MockBlindSolver`).
+- **G3 Mutation Testing Behavior:** `MutationTestingGate` marks `G3` as `NOT_RUN` by default. In the local working tree, passing `--enable-mutation-testing` runs the built-in AST `DiffScopedMutationEngine` (`src/task_factory/validation/mutation.py`); if no engine is attached when enabled, G3 fails closed as `BLOCKED`. (On remote `origin/main` `22e9fff`, `mutation.py` is not yet synchronized.)
 
 ---
 
 ## 4. Repository Structure
 
 ```
-coding-task-factory/
+workee/
 ├── .github/
 │   ├── workflows/
-│   │   └── harbor_smoke_test.yml       # GitHub Actions CI workflow (9-step pipeline)
+│   │   ├── g4-linux-certification.yml  # Manual live Linux Docker G4 certification workflow
+│   │   └── harbor_smoke_test.yml       # GitHub Actions CI workflow (27-step smoke & oracle suite)
 │   ├── ISSUE_TEMPLATE/                 # Structured bug and feature request templates
 │   └── PULL_REQUEST_TEMPLATE.md        # Pull request verification checklist
 ├── config/
-│   └── repository.yaml                 # Pinned target repository metadata and commit SHA
+│   ├── repository.yaml                 # Pinned target repository metadata and commit SHA
+│   └── task_factory.toml               # Default workspace, intake, tasks, and timeout config
+├── docker/
+│   └── g4/Dockerfile.g4                # Scrubbed UID 65534 G4 sandbox container image
+├── docs/
+│   ├── CLI_REFERENCE.md                # Full CLI options, flags, and configuration precedence
+│   ├── G4_LINUX_CERTIFICATION_HANDOFF.md
+│   ├── G4_LINUX_DOCKER_CERTIFICATION.md
+│   └── INSTALLATION.md                 # Clean-environment installation & setup guide
+├── scripts/
+│   ├── build_g4_image.py               # Deterministic G4 image builder + digest provenance
+│   ├── certify_g4_docker.py            # 11-check live Linux Docker certification runner
+│   └── preflight_g4_linux.sh           # Host OS/Python/Docker/digest preflight script
 ├── evidence/
 │   ├── baseline.log                    # Verifiable raw test execution log for baseline Click
 │   ├── baseline_click.json             # Structured pytest test collection inventory
@@ -133,39 +161,54 @@ coding-task-factory/
 │       │   ├── patch_builder.py        # Patch normalization, diff parsing, and SHA-256
 │       │   ├── serialization.py        # Atomic bundle writer (implementation.patch, solution.json, validation.json)
 │       │   └── validator.py            # Isolated worktree application & unauthorized file checker
-│       ├── agent/                      # Phase 6D Conversational Terminal Agent
-│       │   ├── __init__.py             # Agent exports
-│       │   ├── actions.py              # Deterministic Action Registry & safety boundaries
+│       ├── feature_tests/              # Phase 5F Independent Behavioral Test Synthesis
+│       ├── validation/                 # G0–G6 validation engine, G4 sandbox & certification harness
+│       │   ├── gates/                  # G0..G6 gate implementations
+│       │   ├── blind_*.py              # Zone-0/Zone-1 G4 isolation & verification modules
+│       │   ├── g4_certification.py     # 11-check live Linux Docker certification harness
+│       │   └── mutation.py             # Diff-scoped AST mutation engine (local working tree)
+│       ├── agent/                      # Conversational Terminal Agent & Knowledge System
+│       │   ├── __init__.py             # Agent & knowledge exports
+│       │   ├── actions.py              # Deterministic ActionRegistry, path confinement & overwrite guards
 │       │   ├── agent.py                # AgentSession and interactive REPL loop
-│       │   └── providers.py            # Model provider interface (Mock & Gemini adapters)
-│       ├── cli.py                      # task-factory command-line interface
+│       │   ├── intent.py               # Conversational intent & entity analyzer (local)
+│       │   ├── knowledge.py            # Layered local KnowledgeBase manager (local)
+│       │   ├── knowledge_models.py     # Knowledge records, epistemic status & redaction (local)
+│       │   ├── knowledge_packs.py      # Authoritative Track 1 product & engineering packs (local)
+│       │   ├── providers.py            # Model provider interface (Mock default & optional Gemini)
+│       │   ├── repo_intelligence.py    # Static AST RepositoryIndex & improvement review (local)
+│       │   ├── retrieval.py            # Hybrid ContextRetriever (local)
+│       │   └── workspace.py            # Safe workspace state detection & inspection (local)
+│       ├── cli.py                      # workee / repomind / task-factory command-line interface
 │       ├── errors.py                   # Domain exceptions
 │       ├── git.py                      # Isolated Git subprocess operations
 │       ├── intake.py                   # Repository intake service and atomic provenance
 │       ├── models.py                   # Data models and commit SHA validation
 │       └── registry.py                 # Centralized approved repository registry
 ├── tasks/
-│   ├── click_mutually_exclusive_options/ # Packaged Click feature task (40 tests, G0-G6 verified)
-│   ├── click_option_dependent/         # Packaged Click feature task (12 tests, G0-G6 verified)
-│   ├── click_deprecation_metadata/     # Packaged Click feature task (7 tests, G0-G6 verified)
-│   ├── click_group_fuzzy_suggestion/   # Packaged Click feature task (7 tests, G0-G6 verified)
-│   ├── click_duration_type/            # Packaged Click feature task (20 tests, G0-G6 verified)
+│   ├── click_mutually_exclusive_options/ # Packaged Click feature task (42 tests local; 40 on origin/main)
+│   ├── click_option_dependent/         # Packaged Click feature task (15 tests local; 12 on origin/main)
+│   ├── click_deprecation_metadata/     # Packaged Click feature task (9 tests local; 7 on origin/main)
+│   ├── click_group_fuzzy_suggestion/   # Packaged Click feature task (8 tests local; 7 on origin/main)
+│   ├── click_duration_type/            # Packaged Click feature task (23 tests local; 20 on origin/main)
 │   └── harbor_smoke_test/              # Infrastructure container smoke test package
 ├── tests/
 │   ├── ci/
 │   │   └── test_workflow_verifier.py   # 31-case test harness for CI workflow verifier
-│   └── unit/                           # 175 deterministic unit tests for task factory core
+│   ├── integration/
+│   │   └── test_factory_pipeline_integration.py # End-to-end factory pipeline tests
+│   └── unit/                           # Unit suites (523 passed, 1 skipped locally incl. CI/integration; 390+2 in CI 46853108215)
 │       ├── test_cli.py
 │       ├── test_commit_validation.py
 │       ├── test_git_operations.py
 │       ├── test_intake_service.py
 │       ├── test_registry.py
-│       ├── analyzers/                  # 18 unit tests for Phase 5B AST & API analyzer
+│       ├── analyzers/                  # AST & API analyzer tests
 │       │   ├── test_click_analyzer.py
 │       │   ├── test_models.py
 │       │   ├── test_python_ast.py
 │       │   └── test_serialization.py
-│       ├── discovery/                  # 27 unit tests for Phase 5C & 5C.1 Discovery Engine
+│       ├── discovery/                  # Discovery Engine tests
 │       │   ├── test_audit.py
 │       │   ├── test_engine.py
 │       │   ├── test_models.py
@@ -174,21 +217,26 @@ coding-task-factory/
 │       │   ├── test_scoring.py
 │       │   ├── test_serialization.py
 │       │   └── test_signals.py
-│       ├── specification/              # 34 unit tests for Phase 5D Specification Generator
+│       ├── specification/              # Task Specification Generator tests
 │       │   ├── test_distinctness.py
 │       │   ├── test_fingerprint.py
 │       │   ├── test_generator.py
 │       │   ├── test_serialization.py
 │       │   └── test_validator.py
-│       └── solutions/                  # 34 unit tests for Phase 5E Reference Solution Generator
-│           ├── test_click_adapter.py
-│           ├── test_generator.py
-│           ├── test_models.py
-│           ├── test_patch_builder.py
-│           ├── test_serialization.py
-│           └── test_validator.py
-├── .gitignore                          # Excludes virtual environments, workspaces, and caches
-├── requirements-ci.txt                 # Pinned dependencies for CI verifier (pyyaml==6.0.2)
+│       ├── solutions/                  # Reference Solution Generator tests
+│       │   ├── test_click_adapter.py
+│       │   ├── test_generator.py
+│       │   ├── test_models.py
+│       │   ├── test_patch_builder.py
+│       │   ├── test_serialization.py
+│       │   └── test_validator.py
+│       ├── feature_tests/              # Behavioral feature test generator tests
+│       └── validation/                 # G0–G6 gate, G4 sandbox, and Linux certification tests
+├── workspace/
+│   ├── .gitkeep                        # Preserves workspace root directory on fresh clone
+│   └── intake/.gitkeep                 # Preserves intake directory for config validate
+├── .gitignore                          # Excludes virtual environments, runtime outputs, and caches
+├── requirements-ci.txt                 # CI test dependencies (PyYAML==6.0.2, pytest>=9.0.3, google-genai>=1.0.0)
 ├── 01_Complete_Project_Plan.md         # Internal architectural specification
 ├── 02_Phases_and_Roadmap.md            # Project milestone roadmap
 ├── 03_Feature_Inventory.md             # Click 8.1.8 candidate feature inventory
@@ -208,7 +256,7 @@ Supported and verified on the following toolchain:
 - **Package Management:** `pip` or `uv`
 - **Container Runtime:** Docker (required for Harbor containerized execution)
 - **Benchmark Platform:** [Harbor 0.25.0](https://github.com/laude-institute/harbor)
-- **Test Runner:** `pytest` (8.3.x)
+- **Test Runner:** `pytest` (`8.3.4` verified locally and in task Dockerfiles; `requirements-ci.txt` specifies `pytest>=9.0.3` pending isolated CI/local verification)
 - **Continuous Integration:** GitHub Actions (`ubuntu-latest`)
 
 ---
@@ -217,8 +265,8 @@ Supported and verified on the following toolchain:
 
 ### Step 1: Clone Repository
 ```bash
-git clone https://github.com/VedrajSingh21/coding-task-factory.git
-cd coding-task-factory
+git clone https://github.com/VedrajSingh21/workee.git
+cd workee
 ```
 
 ### Step 2: Set Up Python Environment
@@ -235,45 +283,54 @@ Otherwise, activate the environment and install package dependencies:
 pip install -e ".[dev]"
 ```
 
-### Step 3: Run RepoMind Commands
-Run repository intake, repository intelligence AST analysis, feature discovery, task specification generation, and quality validation orchestration directly through the console command `repomind` (or the backward-compatible alias `task-factory`). Commands automatically inherit settings from `config/task_factory.toml` (such as `default_repo`, workspace roots, tasks directories, and execution timeouts), which can be overridden with explicit CLI arguments or `--config-path`:
+### Step 3: Run Workee Commands
+Run repository intake, repository intelligence AST analysis, feature discovery, task specification generation, and quality validation orchestration directly through the primary console command `workee` (or backward-compatible aliases `repomind` and `task-factory`). Commands automatically inherit settings from `config/task_factory.toml` (such as `default_repo`, workspace roots, tasks directories, and execution timeouts), which can be overridden with explicit CLI arguments or `--config-path`:
 ```bash
 # 0. Conversational Terminal Agent (interactive REPL)
-repomind
-repomind chat
+workee
+workee chat
 
 # 1. Take in an approved repository at an immutable commit (repo defaults to configured default_repo)
-repomind intake --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+workee intake --commit 934813e4d421071a1b3db3973c02fe2721359a6e
 
 # 2. Analyze repository AST, public API surface, and extension points
-repomind analyze --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+workee analyze --commit 934813e4d421071a1b3db3973c02fe2721359a6e
 
 # 3. Discover substantive feature development opportunities
-repomind discover --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+workee discover --commit 934813e4d421071a1b3db3973c02fe2721359a6e
 
 # 4. Generate structured, evidence-backed task specifications
-repomind generate-specs --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+workee generate-specs --commit 934813e4d421071a1b3db3973c02fe2721359a6e
 
 # 5. Generate minimal, reproducible reference implementation patches
-repomind generate-solutions --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+workee generate-solutions --commit 934813e4d421071a1b3db3973c02fe2721359a6e
 
 # 6. Generate independent behavioral test suites
-repomind generate-tests --commit 934813e4d421071a1b3db3973c02fe2721359a6e
+workee generate-tests --commit 934813e4d421071a1b3db3973c02fe2721359a6e
 
 # 7. List and inspect packaged benchmark tasks
-repomind tasks list
-repomind tasks info click_option_dependent
+workee tasks list
+workee tasks info click_option_dependent
 
-# 8. Execute unified quality gates across benchmark tasks
-repomind validate
+# 8. Execute unified quality gates (G0, G1, G2, G5, G6; optional G3/G4) across benchmark tasks
+workee validate
+workee validate --enable-mutation-testing   # Enables diff-scoped G3 mutation testing
 
-# 9. Inspect and validate configuration settings
-repomind config show
-repomind config validate
+# 9. Inspect, search, and maintain the local knowledge base & repository index
+workee knowledge stats
+workee knowledge search "quality gates"
+workee knowledge rebuild-index
 
-# 10. Self-documenting help system
-repomind --help
-repomind help intake
+# 10. Run live Linux Docker runtime certification for G4 (Linux Docker host)
+workee certify-g4 --intake-dir workspace/intake/click --build-image --base-image-digest "$BASE_IMAGE_DIGEST"
+
+# 11. Inspect and validate configuration settings
+workee config show
+workee config validate
+
+# 12. Self-documenting help system
+workee --help
+workee help intake
 ```
 
 > **Full Documentation:** For detailed options, exit codes, and configuration schemas, refer to the [CLI Reference Guide](docs/CLI_REFERENCE.md).
@@ -302,7 +359,7 @@ Workflow verification logic verified against all cases.
 ```
 
 ### Step 5: Run Harbor Smoke Test (Requires Docker)
-If Docker is running locally and you wish to run the containerized Harbor smoke test, install Harbor alongside the pinned CI requirements to preserve `pyyaml==6.0.2` dependency integrity:
+If Docker is running locally and you wish to run the containerized Harbor smoke test, install Harbor alongside `requirements-ci.txt` (`PyYAML==6.0.2`, `pytest>=9.0.3`, `google-genai>=1.0.0`):
 ```bash
 pip install harbor==0.25.0 -r requirements-ci.txt
 harbor lint tasks/harbor_smoke_test

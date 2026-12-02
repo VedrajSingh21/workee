@@ -1,18 +1,18 @@
-# RepoMind CLI Reference Guide
+# Workee CLI Reference Guide
 
-**RepoMind** (`repomind`) is a unified repository intelligence, feature discovery, task engineering, and benchmark validation developer tool.
+**Workee** (`workee`; backward-compatible aliases `repomind` and `task-factory`) is a unified repository intelligence, feature discovery, task engineering, and benchmark validation developer tool.
 
-Primary Command: `repomind`<br>
-Backward-Compatible Alias: `task-factory`
+Primary Command: `workee`<br>
+Backward-Compatible Aliases: `repomind`, `task-factory`
 
 ---
 
 ## 1. Product Modes
 
-RepoMind provides two unified interaction modes using the exact same factory engine, configuration, and action registry:
+**Workee** provides two unified interaction modes using the exact same factory engine, configuration, and action registry:
 
-1. **Interactive Conversational Mode:** Launch by typing `repomind` or `repomind chat` to start the interactive AI terminal agent.
-2. **Direct Command Mode:** Execute explicit deterministic subcommands such as `repomind analyze`, `repomind discover`, `repomind validate`.
+1. **Interactive Conversational Mode:** Launch by typing `workee` or `workee chat` to start the interactive AI terminal agent.
+2. **Direct Command Mode:** Execute explicit deterministic subcommands such as `workee analyze`, `workee discover`, `workee validate`.
 
 > **Zero Cloud / LLM Independence for Deterministic Workflows:**
 > All deterministic commands (`intake`, `analyze`, `discover`, `generate-specs`, `generate-solutions`, `generate-tests`, `validate`, `tasks`, `config`) operate 100% locally without requiring any cloud account, LLM API key, or internet connection.
@@ -22,28 +22,30 @@ RepoMind provides two unified interaction modes using the exact same factory eng
 
 ## 2. Global Options & Help System
 
-RepoMind features a complete, self-documenting help system accessible without an API key or internet access:
+Workee features a complete, self-documenting help system accessible without an API key or internet access:
 
 ```bash
 # Main help (lists all commands, options, and practical examples)
-repomind --help
-repomind -h
-repomind help
+workee --help
+workee -h
+workee help
 
 # Command-specific detailed help
-repomind help intake
-repomind help analyze
-repomind help discover
-repomind help validate
-repomind help tasks
-repomind help config
-repomind help chat
+workee help intake
+workee help analyze
+workee help discover
+workee help validate
+workee help tasks
+workee help config
+workee help chat
+workee help knowledge
 
 # Standard flag-based help also fully supported
-repomind validate --help
-repomind chat --help
+workee validate --help
+workee chat --help
 
 # Version output
+workee --version
 repomind --version
 task-factory --version
 ```
@@ -55,37 +57,46 @@ task-factory --version
 
 ---
 
-## 3. Conversational Mode (`repomind` / `repomind chat`)
+## 3. Conversational Mode (`workee` / `workee chat`)
 
-Running `repomind` without arguments, or `repomind chat`, launches the interactive terminal agent session:
+Running `workee` without arguments, or `workee chat`, launches the interactive terminal agent session:
 
 ```bash
-# Interactive session (offline mock provider)
-repomind
+# Interactive session (offline mock provider by default)
+workee
 
-# Interactive session with Gemini
-repomind chat --provider gemini
+# Explicit mock provider / testing alias
+workee chat --provider mock
+workee agent --mock-agent --prompt "list tasks"
 
-# Non-interactive single prompt execution
-repomind chat --prompt "inspect repository click"
+# Interactive session with Gemini (requires GEMINI_API_KEY; fails closed if missing)
+workee chat --provider gemini
+workee chat --provider gemini --model gemini-2.5-flash
+
+# Non-interactive single prompt execution (offline mock provider by default)
+workee chat --prompt "inspect repository click"
 ```
+
+### Conversational Mode Options (`chat` / `agent`):
+- `--provider {mock,gemini}`: Model provider (defaults to `WORKEE_PROVIDER` or `REPOMIND_PROVIDER` env var, or `mock`).
+- `--model <id>`: Gemini model identifier (defaults to `GEMINI_MODEL` env var or `gemini-2.5-flash`).
+- `--mock-agent`: Forces deterministic offline `MockProvider` regardless of `WORKEE_PROVIDER` / `REPOMIND_PROVIDER`.
+- `--api-key <key>`: Explicit Gemini API key (optional; defaults to `GEMINI_API_KEY` env var).
+- `-p, --prompt <text>`: Execute a single non-interactive turn and exit.
 
 ### Interactive REPL Welcome Interface:
 ```text
 ╭──────────────────────────────────────────────╮
-│                  RepoMind                    │
+│              Workee (RepoMind)               │
 │       Repository Intelligence & Task Factory │
 ╰──────────────────────────────────────────────╯
 
-Welcome to RepoMind!
-
-I can help you inspect repositories, analyze code,
-discover opportunities, generate benchmark tasks,
-and validate results.
+Welcome to RepoMind! Ask questions, inspect repositories, analyze code,
+discover opportunities, generate benchmark tasks, and validate results.
 
 Type 'help' for commands or 'exit' to close.
 
-repomind>
+workee>
 ```
 
 ### Built-in REPL Commands:
@@ -96,7 +107,8 @@ repomind>
 - `exit` or `quit`: Terminate the conversational session.
 
 ### Safety & Confirmation Controls:
-- **Confirmation Invariant:** Any state-modifying action (e.g. `generate_specs`, `generate_solutions`, `generate_tests`) requires explicit user confirmation `[y/N]` before execution.
+- **Confirmation Invariant:** Any state-modifying action (e.g. `intake_repo`, `generate_specs`, `generate_solutions`, `generate_tests`) requires explicit user confirmation `[y/N]` before execution. `validate_tasks` also requires confirmation/explicit overwrite authorization before overwriting existing `validation_report.json` files.
+- **Workspace Confinement:** `inspect_workspace` and `review_workspace` confine `path` targets to the active workspace root (or active Git repository root) and reject traversal or symlink escapes.
 - **Non-Interactive Protection:** When running single-prompt mode (`--prompt "..."`), actions requiring confirmation fail closed and safely reject execution rather than bypassing approval.
 - **Shell Sandbox:** Arbitrary shell execution through the model is strictly disallowed; the agent only executes tools mapped to registered factory services.
 
@@ -214,7 +226,7 @@ repomind validate --task click_option_dependent --fast-baseline
 
 > **G4 Blind Solver Isolation Policy:** Enabling `--enable-blind-solver` executes G4 in single-attempt `Pass@1` (`temperature=0.0`) mode requiring a verified digest-pinned Linux Docker image (`scripts/build_g4_image.py`, zero `.git`, `/verifier_tests:ro` separate from baseline Phase 2B). If Linux Docker isolation or credentials are unavailable, G4 fails closed (`BLOCKED`) and prevents an overall `PASS`. Raw patches, transcripts, and feature failure logs are written exclusively to `--g4-private-dir` (defaulting to `<workspace_root>/validation/private/g4/`).
 >
-> **Linux Docker Certification:** See [G4_LINUX_DOCKER_CERTIFICATION.md](file:///c:/Users/vedra/OneDrive/Documents/My%20Projects/Innodata%20hackthon/docs/G4_LINUX_DOCKER_CERTIFICATION.md) or run `repomind certify-g4` / `python scripts/certify_g4_docker.py` on a Linux Docker host before claiming live container certification.
+> **Linux Docker Certification:** See [G4_LINUX_DOCKER_CERTIFICATION.md](G4_LINUX_DOCKER_CERTIFICATION.md) or run `repomind certify-g4` / `python scripts/certify_g4_docker.py` on a Linux Docker host before claiming live container certification.
 
 ---
 
@@ -231,16 +243,38 @@ repomind tasks info click_option_dependent
 
 ---
 
-## 6. Backward-Compatibility (`task-factory`)
-
-All commands, subcommands, and flags function identically when invoked via the legacy alias:
+### `workee knowledge`
+Inspect, search, index, and export Workee's layered local knowledge base and static AST repository index.
 ```bash
+# View knowledge base statistics
+workee knowledge stats
+
+# List records (optionally filtered by layer)
+workee knowledge list --layer product
+
+# Search records with hybrid retrieval
+workee knowledge search "quality gates" --limit 5
+
+# Inspect a specific record by key
+workee knowledge inspect validation_gates_g0_g6
+
+# Rebuild repository AST index and check staleness
+workee knowledge rebuild-index
+workee knowledge check-stale
+
+# Export knowledge base records to JSON
+workee knowledge export workspace/knowledge_export.json --layer product
+```
+- **Subcommands:** `stats`, `list`, `search <query>`, `inspect <key>`, `rebuild-index`, `check-stale`, `export <output_path>`.
+- **Common Options:** `--layer {product,engineering,repository,domain,user_retained}` (for `list`, `search`, `export`), `--limit <n>` (for `search`), `--json` (for `stats`, `list`, `search`, `inspect`, `rebuild-index`, `check-stale`).
+
+---
+
+## 6. Backward-Compatibility (`repomind` & `task-factory`)
+
+All commands, subcommands, and flags function identically when invoked via the legacy aliases `repomind` or `task-factory`:
+```bash
+workee --version
+repomind --version
 task-factory --version
-task-factory intake
-task-factory analyze
-task-factory discover
-task-factory validate
-task-factory tasks list
-task-factory config show
-task-factory agent
 ```

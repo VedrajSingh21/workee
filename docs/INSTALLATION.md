@@ -1,9 +1,9 @@
-# RepoMind Installation & Setup Guide
+# Workee Installation & Setup Guide
 
-**RepoMind** is a unified developer tool for repository intelligence, AST code analysis, feature opportunity discovery, specification and reference solution synthesis, and multi-gate benchmark quality validation.
+**Workee** (with backward-compatible aliases `repomind` and `task-factory`, package `coding-task-factory`) is a unified developer tool for repository intelligence, AST code analysis, feature opportunity discovery, specification and reference solution synthesis, and multi-gate benchmark quality validation.
 
-Primary executable: `repomind`
-Backward-compatible alias: `task-factory`
+Primary executable: `workee`
+Backward-compatible aliases: `repomind`, `task-factory`
 
 ---
 
@@ -18,7 +18,7 @@ Backward-compatible alias: `task-factory`
 
 ## 2. Installation via pipx (Recommended for Global CLI Access)
 
-`pipx` installs RepoMind into an isolated environment and exposes the `repomind` and `task-factory` commands globally on your terminal PATH without modifying system packages.
+`pipx` installs Workee into an isolated environment and exposes the `workee`, `repomind`, and `task-factory` commands globally on your terminal PATH without modifying system packages.
 
 ### Step 2.1: Install pipx (if not already installed)
 
@@ -51,14 +51,14 @@ pipx ensurepath
 
 ---
 
-### Step 2.2: Install RepoMind from Source Repository
+### Step 2.2: Install Workee from Source Repository
 
 Because the repository is currently private (or before public PyPI release), install directly from the cloned repository or repository URL:
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/VedrajSingh21/coding-task-factory.git
-cd coding-task-factory
+git clone https://github.com/VedrajSingh21/workee.git
+cd workee
 
 # 2. Install globally via pipx
 pipx install .
@@ -67,13 +67,13 @@ pipx install .
 pipx install .[agent]
 ```
 
-Verify that both commands are accessible globally:
+Verify that the commands are accessible globally:
 ```bash
-repomind --version
-# Output: repomind 0.1.0
+workee --version
+# Output: workee 0.1.0 (or repomind 0.1.0 / task-factory 0.1.0)
 
+repomind --version
 task-factory --version
-# Output: task-factory 0.1.0
 ```
 
 ---
@@ -84,8 +84,8 @@ For contributing or running test harnesses:
 
 ```bash
 # Clone and enter directory
-git clone https://github.com/VedrajSingh21/coding-task-factory.git
-cd coding-task-factory
+git clone https://github.com/VedrajSingh21/workee.git
+cd workee
 
 # Create virtual environment (Python 3.12+)
 python -m venv .venv
@@ -109,8 +109,8 @@ python -m pip install -e ".[agent,dev]"
 
 > [!IMPORTANT]
 > **Repository Privacy & PyPI Publication Distinction:**
-> The repository `VedrajSingh21/coding-task-factory` is currently **private**.
-> The public command `pipx install repomind` from the PyPI index will **not** work until the package is officially published to PyPI.
+> The repository `VedrajSingh21/workee` is currently **private**.
+> The public command `pipx install workee` from the PyPI index will **not** work until the package is officially published to PyPI.
 > Users and evaluators must install from the cloned source directory (`pipx install .`) as shown above.
 
 ### Future PyPI Publication Requirements:
@@ -125,36 +125,36 @@ python -m pip install -e ".[agent,dev]"
 
 ### 1. View Help and Available Commands
 ```bash
-repomind --help
-repomind help
+workee --help
+workee help
 ```
 
 ### 2. Start Interactive Conversational Mode
 ```bash
-repomind
+workee
 # Or:
-repomind chat
+workee chat
 ```
 
 ### 3. Run Direct Factory Commands
 ```bash
 # Show configuration
-repomind config show
+workee config show
 
 # Validate configuration integrity
-repomind config validate
+workee config validate
 
 # List packaged benchmark tasks
-repomind tasks list
+workee tasks list
 ```
 
 ---
 
-## 6. Updating or Uninstalling RepoMind
+## 6. Updating or Uninstalling Workee
 
 ### To update:
 ```bash
-cd coding-task-factory
+cd workee
 git pull origin main
 pipx install --force .
 ```
