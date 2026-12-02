@@ -1223,3 +1223,125 @@ def test_audit_posix_container_rw_permissions_and_ci_dependencies():
     assert all("google-genai" not in d for d in runtime_deps)
     assert any("google-genai" in d for d in dev_deps)
     assert any("PyYAML" in d for d in dev_deps)
+
+
+def test_g4_temp_cleanup_foreign_uid_and_eperm_pass_and_fail_paths(tmp_path: Path, monkeypatch):
+    """Covers host temp cleanup with EPERM fd 8, foreign-UID protection, reclaim bounds, and `-I -B`."""
+    import errno
+    import shutil as _real_shutil
+    import task_factory.validation.blind_sandbox as bs
+
+    # 0. Simulated POSIX UID check: foreign-UID entry inside temp root is NOT chmodded by host
+    fake_root = tmp_path / "g4_uid_probe"
+    fake_root.mkdir()
+    foreign_dir = fake_root / "__pycache__"
+    foreign_dir.mkdir()
+    with monkeypatch.context() as mp:
+        mp.setattr(bs.os, "getuid", lambda: 1001, raising=False)
+        mp.setattr(bs.os, "lstat", lambda p: type("S", (), {"st_uid": 65534})())
+        assert bs._can_host_chmod(foreign_dir, Path(os.path.abspath(fake_root))) is False
+        mp.setattr(bs.os, "lstat", lambda p: type("S", (), {"st_uid": 1001})())
+        assert bs._can_host_chmod(foreign_dir, Path(os.path.abspath(fake_root))) is True
+        assert bs._can_host_chmod(tmp_path, Path(os.path.abspath(fake_root))) is False
+
+    # 1. Reclaim helper enforces strict ephemeral g4_* temp bounds
+    captured_cmds: List[List[str]] = []
+
+    def _mock_docker(args: List[str], **kw: Any) -> subprocess.CompletedProcess[str]:
+        captured_cmds.append(list(args))
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+
+    runner = DockerG4SandboxRunner(
+        expected_image_digest="sha256:" + "a" * 64,
+        require_git_scrub_probe=False,
+        subproc_run=_mock_docker,
+    )
+    with pytest.raises(ValueError, match="Refusing container reclaim"):
+        runner.reclaim_container_owned_temp_dir(tmp_path)
+
+    # 2. Foreign-UID entry never triggers host os.chmod (EPERM) and delegates to unprivileged reclaim on pass & fail
+    chmod_calls: List[Path] = []
+    reclaimed: List[Path] = []
+    orig_chmod = os.chmod
+    orig_rmtree = _real_shutil.rmtree
+
+    def _spy_chmod(p, mode, *args, **kwargs):
+        chmod_calls.append(Path(p))
+        return orig_chmod(p, mode, *args, **kwargs)
+
+    monkeypatch.setattr(bs.os, "chmod", _spy_chmod)
+
+    def _create_nested_and_sim_eperm(sim_fail_exc: bool):
+        chmod_calls.clear()
+        reclaimed.clear()
+        temp_seen: List[Path] = []
+
+        def _fake_rmtree(path, *args, **kwargs):
+            tp = Path(path)
+            if tp not in reclaimed:
+                onexc = kwargs.get("onexc")
+                # Also exercise foreign-UID non-chmod guard on POSIX and fd=8 EPERM path
+                if onexc is not None:
+                    onexc(os.unlink, 8, PermissionError(errno.EPERM, "Operation not permitted", 8))
+                    return
+            return orig_rmtree(path, *args, **kwargs)
+
+        def _reclaim(p: Path) -> None:
+            reclaimed.append(p)
+            runner.reclaim_container_owned_temp_dir(p)
+
+        monkeypatch.setattr(bs.shutil, "rmtree", _fake_rmtree)
+        if sim_fail_exc:
+            with pytest.raises(RuntimeError, match="boom"):
+                with bs.managed_g4_temp_dir(prefix="g4_test_fail_", container_reclaim=_reclaim) as td:
+                    temp_seen.append(td)
+                    (td / "nested").mkdir()
+                    (td / "nested" / "x.py").write_text("x=1\n", encoding="utf-8")
+                    raise RuntimeError("boom")
+        else:
+            with bs.managed_g4_temp_dir(prefix="g4_test_pass_", container_reclaim=_reclaim) as td:
+                temp_seen.append(td)
+                (td / "nested").mkdir()
+                (td / "nested" / "x.py").write_text("x=1\n", encoding="utf-8")
+
+        assert len(temp_seen) == 1
+        assert reclaimed == [temp_seen[0]]
+        assert not temp_seen[0].exists()
+        assert chmod_calls == []
+
+    _create_nested_and_sim_eperm(sim_fail_exc=False)
+    _create_nested_and_sim_eperm(sim_fail_exc=True)
+
+    run_cmds = [c for c in captured_cmds if c[:2] == ["docker", "run"]]
+    rm_cmds = [c for c in captured_cmds if c[:2] == ["docker", "rm"]]
+    assert len(run_cmds) == 2
+    assert len(rm_cmds) == 2
+    for c in run_cmds:
+        assert "--user" in c and c[c.index("--user") + 1] == "65534:65534"
+        assert "--network=none" in c
+        assert "--cap-drop=ALL" in c
+        assert "--security-opt=no-new-privileges:true" in c
+
+    # 3. Verify `python -I -B` executing PYTEST_NODE_DRIVER_SCRIPT writes zero __pycache__ inside repo
+    monkeypatch.setattr(bs.shutil, "rmtree", orig_rmtree)
+    repo_dir = tmp_path / "mini_repo"
+    (repo_dir / "src" / "click").mkdir(parents=True)
+    (repo_dir / "src" / "click" / "__init__.py").write_text("VAL = 7\n", encoding="utf-8")
+    tests_dir = tmp_path / "priv_tests"
+    tests_dir.mkdir()
+    (tests_dir / "test_sample.py").write_text("import click\ndef test_val(): assert click.VAL == 7\n", encoding="utf-8")
+    drv = tmp_path / "pytest_node_driver.py"
+    drv.write_text(PYTEST_NODE_DRIVER_SCRIPT, encoding="utf-8")
+    out_report = tmp_path / "out" / "node_report.json"
+
+    proc = subprocess.run(
+        [
+            sys.executable, "-I", "-B", str(drv), str(out_report),
+            f"--rootdir={repo_dir}", "-o", f"cache_dir={tmp_path / 'pt_cache'}", "-q", str(tests_dir / "test_sample.py"),
+        ],
+        capture_output=True, text=True, check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert out_report.is_file()
+    assert not list(repo_dir.rglob("__pycache__"))
+    assert not (repo_dir / ".pytest_cache").exists()

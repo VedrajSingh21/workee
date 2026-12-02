@@ -12,11 +12,14 @@ Design invariants:
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
 import shutil
+import stat
 import subprocess
+import tempfile
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -54,6 +57,131 @@ def _ensure_container_tree_permissions(path: Path, *, writable: bool) -> None:
             cur = os.lstat(fp).st_mode
             exec_bits = cur & 0o111
             os.chmod(fp, file_mode | (exec_bits if writable else (exec_bits & 0o555)))
+
+
+def _is_within_tree(candidate: Path, root_abs: Path) -> bool:
+    cand_abs = Path(os.path.abspath(candidate))
+    return cand_abs == root_abs or root_abs in cand_abs.parents
+
+
+def _can_host_chmod(target: Path, root_abs: Path) -> bool:
+    """Returns True when `target` is non-symlink, strictly inside `root_abs`, and owned by the host user."""
+    if os.path.islink(target) or not _is_within_tree(target, root_abs):
+        return False
+    if not hasattr(os, "getuid"):
+        return True
+    try:
+        return os.lstat(target).st_uid == os.getuid()
+    except OSError:
+        return False
+
+
+def _host_rmtree_pass(
+    target_dir: Path,
+    root_abs: Path,
+    permission_failures: List[PermissionError],
+    *,
+    depth: int = 0,
+) -> None:
+    """Deletes host-removable entries safely without triggering EPERM chmod on foreign-UID entries."""
+
+    def _on_exc(_func: Any, err_path: Any, exc: BaseException) -> None:
+        if isinstance(exc, FileNotFoundError):
+            return
+        if isinstance(exc, PermissionError):
+            if not isinstance(err_path, (str, bytes, os.PathLike)):
+                permission_failures.append(exc)
+                return
+            err_p = Path(os.fsdecode(err_path))
+            if depth >= 2 or not _can_host_chmod(err_p, root_abs):
+                permission_failures.append(exc)
+                return
+            parent_p = err_p.parent
+            if _is_within_tree(parent_p, root_abs) and not _can_host_chmod(parent_p, root_abs):
+                permission_failures.append(exc)
+                return
+            try:
+                if _is_within_tree(parent_p, root_abs):
+                    os.chmod(parent_p, 0o700)
+                st = os.lstat(err_p)
+                if stat.S_ISDIR(st.st_mode):
+                    os.chmod(err_p, 0o700)
+                    _host_rmtree_pass(err_p, root_abs, permission_failures, depth=depth + 1)
+                else:
+                    os.chmod(err_p, 0o600)
+                    os.unlink(err_p)
+            except FileNotFoundError:
+                return
+            except PermissionError as retry_exc:
+                permission_failures.append(retry_exc)
+            return
+        if (
+            isinstance(exc, OSError)
+            and permission_failures
+            and getattr(exc, "errno", None) in (errno.ENOTEMPTY, errno.EEXIST, errno.EACCES, errno.EPERM)
+        ):
+            return
+        raise exc
+
+    try:
+        try:
+            shutil.rmtree(target_dir, onexc=_on_exc)
+        except TypeError:  # pragma: no cover - Python < 3.12 compatibility
+            def _on_err(func: Any, err_path: Any, exc_info: Any) -> None:
+                _on_exc(func, err_path, exc_info[1])
+            shutil.rmtree(target_dir, onerror=_on_err)
+    except PermissionError as top_exc:
+        permission_failures.append(top_exc)
+
+
+def safe_rmtree_g4_temp_dir(
+    temp_root: Path,
+    *,
+    container_reclaim: Optional[Callable[[Path], None]] = None,
+) -> None:
+    """
+    Safely removes an ephemeral G4 host temporary directory on pass or fail paths.
+
+    Avoids CPython `TemporaryDirectory._rmtree` calling `chmod` on UID 65534-owned entries
+    (which raises `[Errno 1] Operation not permitted` on Linux). If container-owned directories
+    remain after host removal, delegates ONLY that temp dir to an unprivileged 65534:65534
+    cleanup pass when available, then finishes host removal.
+    """
+    if not temp_root.exists() and not temp_root.is_symlink():
+        return
+    root_abs = Path(os.path.abspath(temp_root))
+    first_failures: List[PermissionError] = []
+    _host_rmtree_pass(temp_root, root_abs, first_failures)
+    if not temp_root.exists() and not temp_root.is_symlink():
+        return
+
+    if first_failures and container_reclaim is not None:
+        container_reclaim(temp_root)
+        second_failures: List[PermissionError] = []
+        if temp_root.exists() or temp_root.is_symlink():
+            _host_rmtree_pass(temp_root, root_abs, second_failures)
+        if temp_root.exists() or temp_root.is_symlink():
+            if second_failures:
+                raise second_failures[-1]
+            raise first_failures[-1]
+        return
+
+    if first_failures and (temp_root.exists() or temp_root.is_symlink()):
+        raise first_failures[-1]
+
+
+@contextmanager
+def managed_g4_temp_dir(
+    *,
+    prefix: str,
+    container_reclaim: Optional[Callable[[Path], None]] = None,
+) -> Iterator[Path]:
+    """Context manager for ephemeral G4 directories with container-safe teardown on pass/fail."""
+    root = Path(tempfile.mkdtemp(prefix=prefix))
+    try:
+        yield root
+    finally:
+        safe_rmtree_g4_temp_dir(root, container_reclaim=container_reclaim)
 
 
 @dataclass(frozen=True)
@@ -183,6 +311,55 @@ class DockerG4SandboxRunner(BlindSandboxRunnerProtocol):
             self._exec_host_cmd([self.docker_bin, "rm", "-f", container_name], timeout=15.0)
         except Exception:
             pass
+
+    def reclaim_container_owned_temp_dir(self, temp_dir: Path) -> None:
+        """
+        Reclaims container-owned (`65534:65534`) entries inside an ephemeral `g4_*` temp dir
+        using an unprivileged `--user 65534:65534 --network=none --cap-drop=ALL` container.
+        """
+        if temp_dir.is_symlink() or not temp_dir.is_dir():
+            return
+        tmp_base = Path(tempfile.gettempdir()).resolve()
+        resolved_target = temp_dir.resolve()
+        if tmp_base not in resolved_target.parents or not resolved_target.name.startswith("g4_"):
+            raise ValueError(f"Refusing container reclaim outside ephemeral g4_* temp tree: {temp_dir}")
+        if self._run is subprocess.run and not shutil.which(self.docker_bin):
+            return
+
+        cleanup_cname = f"g4_cleanup_{uuid.uuid4().hex[:10]}"
+        cleanup_cmd = [
+            self.docker_bin,
+            "run",
+            "--rm",
+            "--name", cleanup_cname,
+            "--network=none",
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges:true",
+            "--user", "65534:65534",
+            "--pids-limit=64",
+            "--memory=256m",
+            "--cpus=1",
+            "--ulimit", "nofile=256:256",
+            "-v", f"{resolved_target}:/cleanup_target:rw",
+            self.image_ref,
+            "python", "-I", "-B", "-c",
+            (
+                "import os, shutil; root='/cleanup_target'\n"
+                "for n in os.listdir(root):\n"
+                "    p = os.path.join(root, n)\n"
+                "    try:\n"
+                "        if os.path.isdir(p) and not os.path.islink(p):\n"
+                "            shutil.rmtree(p, ignore_errors=True)\n"
+                "        else:\n"
+                "            os.unlink(p)\n"
+                "    except OSError:\n"
+                "        pass"
+            ),
+        ]
+        try:
+            self._exec_host_cmd(cleanup_cmd, timeout=20.0)
+        finally:
+            self.cleanup_container(cleanup_cname)
 
     def verify_environment(self) -> DockerPreFlightStatus:
         """Verifies Linux Docker daemon availability, image existence, UID 65534, digest, and zero .git."""
@@ -406,13 +583,13 @@ class DockerG4SandboxRunner(BlindSandboxRunnerProtocol):
         timeout_seconds: float,
     ) -> Iterator[Callable[[Dict[str, Any]], Dict[str, Any]]]:
         """Spawns one named `--network=none` Phase 1 worker container and destroys it in `finally`."""
-        import tempfile
-
         slug = _sanitize_container_component(task_id)
         container_name = f"g4_{_sanitize_container_component(run_id)}_{slug}_phase1_{uuid.uuid4().hex[:8]}"
 
-        with tempfile.TemporaryDirectory(prefix="g4_rpc_mount_") as rpc_tmp:
-            rpc_dir = Path(rpc_tmp)
+        with managed_g4_temp_dir(
+            prefix="g4_rpc_mount_",
+            container_reclaim=self.reclaim_container_owned_temp_dir,
+        ) as rpc_dir:
             (rpc_dir / "worker_rpc.py").write_text(WORKERS_RPC_SCRIPT, encoding="utf-8", newline="\n")
             _ensure_container_tree_permissions(rpc_dir, writable=False)
             _ensure_container_tree_permissions(blind_ws_dir, writable=True)
@@ -425,6 +602,8 @@ class DockerG4SandboxRunner(BlindSandboxRunnerProtocol):
                 detached=True,
                 command_args=(
                     "python",
+                    "-I",
+                    "-B",
                     "-c",
                     "import time; time.sleep(int(3600))",
                 ),
@@ -444,6 +623,7 @@ class DockerG4SandboxRunner(BlindSandboxRunnerProtocol):
                         container_name,
                         "python",
                         "-I",
+                        "-B",
                         "/verifier_rpc/worker_rpc.py",
                     ]
                     try:
@@ -479,10 +659,10 @@ class DockerG4SandboxRunner(BlindSandboxRunnerProtocol):
         pytest_targets: List[str],
         timeout_seconds: float,
     ) -> ContainerTestExecutionResult:
-        import tempfile
-
-        with tempfile.TemporaryDirectory(prefix=f"g4_{mode}_ctrl_") as ctrl_tmp:
-            ctrl_root = Path(ctrl_tmp)
+        with managed_g4_temp_dir(
+            prefix=f"g4_{mode}_ctrl_",
+            container_reclaim=self.reclaim_container_owned_temp_dir,
+        ) as ctrl_root:
             driver_dir = ctrl_root / "driver"
             out_dir = ctrl_root / "out"
             driver_dir.mkdir(parents=True, exist_ok=True)
@@ -510,6 +690,7 @@ class DockerG4SandboxRunner(BlindSandboxRunnerProtocol):
                 command_args=(
                     "python",
                     "-I",
+                    "-B",
                     "/verifier_driver/pytest_node_driver.py",
                     "/verifier_out/node_report.json",
                     "--rootdir=/repo",

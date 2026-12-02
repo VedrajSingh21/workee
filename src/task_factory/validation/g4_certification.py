@@ -37,6 +37,7 @@ from .blind_sandbox import (
     DockerG4SandboxRunner,
     DockerPreFlightStatus,
     _ensure_container_tree_permissions,
+    managed_g4_temp_dir,
 )
 from .blind_solver import HostBlindSolverOrchestrator, MockBlindSolver
 from .blind_solver_models import BlindSolveRequest
@@ -645,8 +646,10 @@ class G4CertificationHarness:
             failure_diagnostics.append(msg)
 
         # 6. mount_permissions & 7. verifier_tests_readonly
-        with tempfile.TemporaryDirectory(prefix="g4_cert_mounts_") as mt_tmp:
-            mt_root = Path(mt_tmp)
+        with managed_g4_temp_dir(
+            prefix="g4_cert_mounts_",
+            container_reclaim=runner.reclaim_container_owned_temp_dir,
+        ) as mt_root:
             repo_d = mt_root / "repo"
             tests_d = mt_root / "tests"
             drv_d = mt_root / "drv"
@@ -773,8 +776,10 @@ class G4CertificationHarness:
         # 9. phase2a_phase2b_separation
         t0 = time.monotonic()
         try:
-            with tempfile.TemporaryDirectory(prefix="g4_cert_e2e_") as e2e_tmp:
-                e2e_root = Path(e2e_tmp)
+            with managed_g4_temp_dir(
+                prefix="g4_cert_e2e_",
+                container_reclaim=runner.reclaim_container_owned_temp_dir,
+            ) as e2e_root:
                 mini_intake, mini_task, mini_sha = _create_mini_click_cert_fixture(e2e_root)
                 manifest = TaskPackageManifest(
                     task_id=mini_task.name,

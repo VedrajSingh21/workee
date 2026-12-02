@@ -474,6 +474,8 @@ import json
 import os
 import sys
 from pathlib import Path
+
+sys.dont_write_bytecode = True
 import pytest
 
 

@@ -40,7 +40,7 @@ from .blind_reporting import (
     write_g4_private_evidence_atomic,
 )
 from .blind_rpc import RPCSecurityViolation, WorkerRPCRouter
-from .blind_sandbox import BlindSandboxRunnerProtocol, DockerG4SandboxRunner
+from .blind_sandbox import BlindSandboxRunnerProtocol, DockerG4SandboxRunner, managed_g4_temp_dir
 from .blind_solver_models import (
     BlindSolveArtifact,
     BlindSolveRequest,
@@ -568,8 +568,10 @@ class HostBlindSolverOrchestrator:
             expected_nodeids=expected_nodeids,
         )
 
-        with tempfile.TemporaryDirectory(prefix="g4_stage_") as stage_tmp:
-            stage_root = Path(stage_tmp)
+        with managed_g4_temp_dir(
+            prefix="g4_stage_",
+            container_reclaim=getattr(runner, "reclaim_container_owned_temp_dir", None),
+        ) as stage_root:
             clean_base_dir = stage_root / "clean_base"
             blind_ws_dir = stage_root / "blind_ws"
 

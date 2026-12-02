@@ -387,7 +387,7 @@ def make_local_repo_rpc_executor(
     return _execute
 
 
-WORKERS_RPC_SCRIPT = '''"""Read-only containerized Zone 1 RPC worker script (`python -I /verifier_rpc/worker_rpc.py`)."""
+WORKERS_RPC_SCRIPT = '''"""Read-only containerized Zone 1 RPC worker script (`python -I -B /verifier_rpc/worker_rpc.py`)."""
 from __future__ import annotations
 
 import json
@@ -397,6 +397,8 @@ import re
 import subprocess
 import sys
 from pathlib import Path, PurePosixPath
+
+sys.dont_write_bytecode = True
 
 REPO_ROOT = Path("/repo").resolve()
 ALLOWED_WRITE_RE = re.compile(r"^src/click/.+\\.py$")
@@ -480,7 +482,17 @@ def handle(req: dict) -> dict:
         if not _is_allowed_write_path(rel):
             return {"ok": False, "error": "Write path not in source allowlist"}
         target = _resolve(rel)
+        missing_parents = []
+        cur_p = target.parent
+        while cur_p != REPO_ROOT and not cur_p.exists():
+            missing_parents.append(cur_p)
+            cur_p = cur_p.parent
         target.parent.mkdir(parents=True, exist_ok=True)
+        for new_dir in missing_parents:
+            try:
+                os.chmod(new_dir, 0o777)
+            except OSError:
+                pass
         content = params["content"]
         target.write_text(content, encoding="utf-8", newline="\\n")
         return {"ok": True, "path": rel, "bytes_written": len(content.encode("utf-8"))}
@@ -523,7 +535,7 @@ def handle(req: dict) -> dict:
                 return {"ok": False, "error": "Only baseline tests/ paths permitted"}
             _resolve(np)
             paths.append(np)
-        cmd = [sys.executable, "-m", "pytest", "-q", "--maxfail=10", "-o", "cache_dir=/tmp/pytest_cache"] + paths
+        cmd = [sys.executable, "-B", "-m", "pytest", "-q", "--maxfail=10", "-o", "cache_dir=/tmp/pytest_cache"] + paths
         if params.get("keyword"):
             cmd.extend(["-k", str(params["keyword"])])
         child_env = dict(os.environ)

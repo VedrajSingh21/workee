@@ -564,3 +564,84 @@ def test_cert_posix_container_chmod_simulation_does_not_fail_phase2a_phase2b(tmp
         subproc_run=_make_mock_docker_runner(),
     ).run()
     assert rep.checks["phase2a_phase2b_separation"].status == CertificationStatus.PASS
+
+
+def test_cert_phase2a_phase2b_cleanup_handles_eperm_on_pass_and_fail_paths(tmp_path: Path, monkeypatch):
+    """Regresses Linux UID 65534 `[Errno 1] Operation not permitted: 8` temp cleanup on pass & fail paths."""
+    import errno
+    import os as _real_os
+    import shutil as _real_shutil
+    import tempfile as _real_tempfile
+
+    for fail_phase2a in (False, True):
+        created_g4_dirs: List[Path] = []
+        cleanup_containers: List[List[str]] = []
+        rm_containers: List[str] = []
+        driver_cmds: List[List[str]] = []
+        reclaimed_paths: set[Path] = set()
+        orig_mkdtemp = _real_tempfile.mkdtemp
+        orig_rmtree = _real_shutil.rmtree
+
+        def _track_mkdtemp(*args, **kwargs):
+            p = Path(orig_mkdtemp(*args, **kwargs))
+            if p.name.startswith(("g4_stage_", "g4_cert_e2e_", "g4_phase2a_ctrl_", "g4_phase2b_ctrl_", "g4_rpc_mount_")):
+                created_g4_dirs.append(p)
+            return str(p)
+
+        def _sim_eperm_rmtree(path, *args, **kwargs):
+            target = Path(path)
+            if target.name.startswith("g4_stage_") and target.resolve() not in reclaimed_paths:
+                onexc = kwargs.get("onexc")
+                if onexc is not None:
+                    onexc(_real_os.unlink, 8, PermissionError(errno.EPERM, "Operation not permitted", 8))
+                    return
+                raise PermissionError(errno.EPERM, "Operation not permitted", 8)
+            return orig_rmtree(path, *args, **kwargs)
+
+        base_mock = _make_mock_docker_runner(phase2a_node_fail=fail_phase2a)
+
+        def _spy_docker_run(args: List[str], **kw: Any) -> subprocess.CompletedProcess[str]:
+            if args[:2] == ["docker", "rm"]:
+                rm_containers.append(args[-1])
+                return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+            if args[:2] == ["docker", "run"]:
+                if any("/cleanup_target:rw" in a for a in args):
+                    cleanup_containers.append(list(args))
+                    mnt = [a for a in args if a.endswith(":/cleanup_target:rw")][0]
+                    reclaimed_paths.add(Path(mnt.rsplit(":/cleanup_target:rw", 1)[0]).resolve())
+                    return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+                if "/verifier_driver/pytest_node_driver.py" in args:
+                    driver_cmds.append(list(args))
+            return base_mock(args, **kw)
+
+        case_ws = tmp_path / f"case_{fail_phase2a}"
+        case_ws.mkdir()
+        with monkeypatch.context() as mp:
+            mp.setattr("task_factory.validation.blind_sandbox.tempfile.mkdtemp", _track_mkdtemp)
+            mp.setattr("task_factory.validation.blind_sandbox.shutil.rmtree", _sim_eperm_rmtree)
+
+            df_path, prov_path = _write_approved_dockerfile_and_prov(case_ws)
+            rep, _ = G4CertificationHarness(
+                workspace_root=case_ws,
+                dockerfile_path=df_path,
+                provenance_path=prov_path,
+                subproc_run=_spy_docker_run,
+            ).run()
+
+        expected = CertificationStatus.FAIL if fail_phase2a else CertificationStatus.PASS
+        assert rep.checks["phase2a_phase2b_separation"].status == expected, rep.checks["phase2a_phase2b_separation"].summary
+        assert "Operation not permitted" not in rep.checks["phase2a_phase2b_separation"].summary
+        assert len(cleanup_containers) >= 1
+        for ccmd in cleanup_containers:
+            assert "--user" in ccmd and ccmd[ccmd.index("--user") + 1] == "65534:65534"
+            assert "--network=none" in ccmd
+            assert "--cap-drop=ALL" in ccmd
+            assert "--security-opt=no-new-privileges:true" in ccmd
+            cname = ccmd[ccmd.index("--name") + 1]
+            assert cname in rm_containers
+        assert len(driver_cmds) == 2
+        for dcmd in driver_cmds:
+            idx = dcmd.index("/verifier_driver/pytest_node_driver.py")
+            assert "-I" in dcmd[:idx] and "-B" in dcmd[:idx]
+        assert created_g4_dirs
+        assert all(not d.exists() for d in created_g4_dirs)
