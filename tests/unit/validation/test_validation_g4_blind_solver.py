@@ -1229,6 +1229,7 @@ def test_g4_temp_cleanup_foreign_uid_and_eperm_pass_and_fail_paths(tmp_path: Pat
     """Covers host temp cleanup with EPERM fd 8, foreign-UID protection, reclaim bounds, and `-I -B`."""
     import errno
     import shutil as _real_shutil
+    import stat as _real_stat
     import task_factory.validation.blind_sandbox as bs
 
     # 0. Simulated POSIX UID check: foreign-UID entry inside temp root is NOT chmodded by host
@@ -1238,9 +1239,9 @@ def test_g4_temp_cleanup_foreign_uid_and_eperm_pass_and_fail_paths(tmp_path: Pat
     foreign_dir.mkdir()
     with monkeypatch.context() as mp:
         mp.setattr(bs.os, "getuid", lambda: 1001, raising=False)
-        mp.setattr(bs.os, "lstat", lambda p: type("S", (), {"st_uid": 65534})())
+        mp.setattr(bs.os, "lstat", lambda p: type("S", (), {"st_uid": 65534, "st_mode": _real_stat.S_IFDIR | 0o755})())
         assert bs._can_host_chmod(foreign_dir, Path(os.path.abspath(fake_root))) is False
-        mp.setattr(bs.os, "lstat", lambda p: type("S", (), {"st_uid": 1001})())
+        mp.setattr(bs.os, "lstat", lambda p: type("S", (), {"st_uid": 1001, "st_mode": _real_stat.S_IFDIR | 0o755})())
         assert bs._can_host_chmod(foreign_dir, Path(os.path.abspath(fake_root))) is True
         assert bs._can_host_chmod(tmp_path, Path(os.path.abspath(fake_root))) is False
 
