@@ -18,6 +18,24 @@ VALID_BASE_DIGEST = "sha256:" + ("a" * 64)
 VALID_IMAGE_DIGEST = "sha256:" + ("b" * 64)
 
 
+def _probe_bash(candidate: Path) -> Path:
+    """Verify a discovered bash executable can actually initialize and run a command."""
+    try:
+        res = subprocess.run(
+            [str(candidate), "-c", "true"],
+            capture_output=True,
+            text=True,
+            timeout=5.0,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        pytest.skip(f"Bash executable {candidate} failed to start: {exc}")
+    if res.returncode != 0:
+        detail = (res.stderr or res.stdout or f"exit code {res.returncode}").strip()
+        pytest.skip(f"Bash executable {candidate} cannot initialize in this environment: {detail}")
+    return candidate
+
+
 def _find_bash() -> Path:
     """Return a working non-WSL bash executable across Linux and Windows."""
     if os.name == "nt":
@@ -26,14 +44,14 @@ def _find_bash() -> Path:
             Path(r"C:\Program Files\Git\usr\bin\bash.exe"),
         ):
             if candidate.is_file():
-                return candidate
+                return _probe_bash(candidate)
         which_bash = shutil.which("bash")
         if which_bash and "system32" not in which_bash.lower():
-            return Path(which_bash)
+            return _probe_bash(Path(which_bash))
         pytest.skip("Git Bash not available on Windows")
     which_bash = shutil.which("bash")
     if which_bash:
-        return Path(which_bash)
+        return _probe_bash(Path(which_bash))
     pytest.skip("bash not available on host")
 
 

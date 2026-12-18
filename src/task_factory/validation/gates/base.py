@@ -8,6 +8,7 @@ import datetime
 import os
 import platform
 import shutil
+import subprocess
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -93,6 +94,25 @@ class BaseQualityGate(ABC):
         """Concrete gate execution logic."""
 
 
+def _is_executable_usable(
+    executable: Path,
+    probe_args: tuple[str, ...] = ("--version",),
+    timeout_seconds: float = 5.0,
+) -> bool:
+    """Return True if an optional executable starts and exits 0 within timeout."""
+    try:
+        proc = subprocess.run(
+            [str(executable), *probe_args],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=timeout_seconds,
+            check=False,
+        )
+        return proc.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def build_gate_subprocess_environment(base_env: Optional[Dict[str, str]] = None) -> Dict[str, str]:
     """
     Constructs an explicit, deterministic environment contract for validation subprocesses.
@@ -100,8 +120,9 @@ def build_gate_subprocess_environment(base_env: Optional[Dict[str, str]] = None)
     Invariants:
     1. Inherits current system environment variables.
     2. Explicitly sets PYTHONPATH=src for intake / worktree execution.
-    3. On Windows, if a POSIX pager binary ('cat') is available (e.g. in Git's usr/bin),
-       includes it in PATH so upstream external pager execution paths are realistically exercised.
+    3. On Windows, if a POSIX pager binary ('cat') is available (e.g. in Git's usr/bin)
+       and actually executable, includes it in PATH so upstream external pager execution
+       paths are realistically exercised.
     4. Ensures non-interactive headless subprocesses have TERM set (defaulting to 'dumb'
        only when unset), preventing unintended interactive terminal pager fallbacks.
     """
@@ -110,7 +131,8 @@ def build_gate_subprocess_environment(base_env: Optional[Dict[str, str]] = None)
 
     if platform.system() == "Windows" and not shutil.which("cat", path=env.get("PATH")):
         git_usr_bin = Path(os.environ.get("ProgramFiles", "C:\\Program Files")) / "Git" / "usr" / "bin"
-        if (git_usr_bin / "cat.exe").is_file():
+        cat_exe = git_usr_bin / "cat.exe"
+        if cat_exe.is_file() and _is_executable_usable(cat_exe):
             cur_path = env.get("PATH", "")
             env["PATH"] = str(git_usr_bin.resolve()) + os.pathsep + cur_path
 

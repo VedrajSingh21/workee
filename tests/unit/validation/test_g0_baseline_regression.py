@@ -304,3 +304,99 @@ def test_pager_branch_execution_fidelity():
         t._tempfilepager = old_temp
         t._pipepager = old_pipe
         t._nullpager = old_null
+
+
+def _setup_fake_git_cat(tmp_path: Path, monkeypatch):
+    """Create a fake ProgramFiles/Git/usr/bin/cat.exe tree and patch Windows detection."""
+    git_usr_bin = tmp_path / "Git" / "usr" / "bin"
+    git_usr_bin.mkdir(parents=True)
+    cat_exe = git_usr_bin / "cat.exe"
+    cat_exe.write_bytes(b"stub")
+    monkeypatch.setenv("ProgramFiles", str(tmp_path))
+    monkeypatch.setattr("task_factory.validation.gates.base.platform.system", lambda: "Windows")
+    return git_usr_bin, cat_exe
+
+
+def test_build_gate_subprocess_environment_prepends_usable_cat(tmp_path: Path, monkeypatch):
+    """Prepend Git usr/bin when cat is not on PATH and cat.exe exits 0."""
+    import subprocess
+    from task_factory.validation.gates.base import build_gate_subprocess_environment
+
+    git_usr_bin, _ = _setup_fake_git_cat(tmp_path, monkeypatch)
+    monkeypatch.setattr("task_factory.validation.gates.base.shutil.which", lambda *a, **kw: None)
+    monkeypatch.setattr(
+        "task_factory.validation.gates.base.subprocess.run",
+        lambda *a, **kw: subprocess.CompletedProcess(args=a[0], returncode=0),
+    )
+
+    env = build_gate_subprocess_environment(base_env={"ProgramFiles": str(tmp_path), "PATH": "C:\\Windows\\System32"})
+    assert env["PATH"].startswith(str(git_usr_bin.resolve()) + os.pathsep)
+
+
+def test_build_gate_subprocess_environment_skips_nonzero_cat(tmp_path: Path, monkeypatch):
+    """Do not prepend Git usr/bin when cat.exe returns a non-zero exit code."""
+    import subprocess
+    from task_factory.validation.gates.base import build_gate_subprocess_environment
+
+    git_usr_bin, _ = _setup_fake_git_cat(tmp_path, monkeypatch)
+    monkeypatch.setattr("task_factory.validation.gates.base.shutil.which", lambda *a, **kw: None)
+    monkeypatch.setattr(
+        "task_factory.validation.gates.base.subprocess.run",
+        lambda *a, **kw: subprocess.CompletedProcess(args=a[0], returncode=3221225794),
+    )
+
+    env = build_gate_subprocess_environment(base_env={"ProgramFiles": str(tmp_path), "PATH": "C:\\Windows\\System32"})
+    assert str(git_usr_bin.resolve()) not in env["PATH"]
+    assert env["PATH"] == "C:\\Windows\\System32"
+
+
+def test_build_gate_subprocess_environment_skips_oserror_cat(tmp_path: Path, monkeypatch):
+    """Do not crash or prepend Git usr/bin when cat.exe raises OSError."""
+    from task_factory.validation.gates.base import build_gate_subprocess_environment
+
+    git_usr_bin, _ = _setup_fake_git_cat(tmp_path, monkeypatch)
+    monkeypatch.setattr("task_factory.validation.gates.base.shutil.which", lambda *a, **kw: None)
+
+    def _raise_oserror(*args, **kwargs):
+        raise PermissionError("access denied")
+
+    monkeypatch.setattr("task_factory.validation.gates.base.subprocess.run", _raise_oserror)
+
+    env = build_gate_subprocess_environment(base_env={"ProgramFiles": str(tmp_path), "PATH": "C:\\Windows\\System32"})
+    assert str(git_usr_bin.resolve()) not in env["PATH"]
+
+
+def test_build_gate_subprocess_environment_skips_timeout_cat(tmp_path: Path, monkeypatch):
+    """Do not crash or prepend Git usr/bin when cat.exe probe times out."""
+    import subprocess
+    from task_factory.validation.gates.base import build_gate_subprocess_environment
+
+    git_usr_bin, _ = _setup_fake_git_cat(tmp_path, monkeypatch)
+    monkeypatch.setattr("task_factory.validation.gates.base.shutil.which", lambda *a, **kw: None)
+
+    def _raise_timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired(cmd="cat.exe", timeout=5.0)
+
+    monkeypatch.setattr("task_factory.validation.gates.base.subprocess.run", _raise_timeout)
+
+    env = build_gate_subprocess_environment(base_env={"ProgramFiles": str(tmp_path), "PATH": "C:\\Windows\\System32"})
+    assert str(git_usr_bin.resolve()) not in env["PATH"]
+
+
+def test_build_gate_subprocess_environment_preserves_existing_cat(tmp_path: Path, monkeypatch):
+    """Preserve PATH without probing Git usr/bin when a usable cat is already on PATH."""
+    from task_factory.validation.gates.base import build_gate_subprocess_environment
+
+    git_usr_bin, _ = _setup_fake_git_cat(tmp_path, monkeypatch)
+    monkeypatch.setattr("task_factory.validation.gates.base.shutil.which", lambda *a, **kw: "C:\\Tools\\cat.exe")
+    probe_calls = []
+    monkeypatch.setattr(
+        "task_factory.validation.gates.base.subprocess.run",
+        lambda *a, **kw: probe_calls.append(a),
+    )
+
+    env = build_gate_subprocess_environment(base_env={"ProgramFiles": str(tmp_path), "PATH": "C:\\Tools"})
+    assert env["PATH"] == "C:\\Tools"
+    assert str(git_usr_bin.resolve()) not in env["PATH"]
+    assert probe_calls == []
+

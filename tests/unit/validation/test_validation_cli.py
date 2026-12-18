@@ -134,14 +134,10 @@ def test_cli_config_validate(capsys):
     assert "CONFIGURATION INTEGRITY: VALID" in captured.out
 
 
-def test_cli_validate_enable_mutation_testing_and_default_not_run(tmp_path: Path, capsys, monkeypatch):
-    """Fix 5: Verify --enable-mutation-testing enables G3 and attaches DiffScopedMutationEngine, while default keeps G3 NOT_RUN."""
-    from unittest.mock import patch
+def _create_mini_click_workspace(tmp_path: Path, monkeypatch) -> tuple[Path, Path, Path, str]:
+    """Create an isolated mini Click repo and single task package in tmp_path."""
     from task_factory.git import run_git
     from task_factory.validation.gates.g0_baseline import BaselineIntegrityGate
-    from task_factory.validation.gates.g3_mutation import MutationTestingGate
-    from task_factory.validation.gates.base import TaskValidationContext
-    from task_factory.validation.models import GateState, TaskPackageManifest
 
     intake_dir = tmp_path / "intake" / "click"
     (intake_dir / "src" / "click").mkdir(parents=True)
@@ -168,7 +164,6 @@ def test_cli_validate_enable_mutation_testing_and_default_not_run(tmp_path: Path
     run_git(["commit", "-m", "pinned baseline"], cwd=intake_dir)
     base_sha = run_git(["rev-parse", "HEAD"], cwd=intake_dir).stdout.strip()
 
-    # Create feature patch against mini Click repo
     core_p = intake_dir / "src" / "click" / "core.py"
     orig_core = core_p.read_bytes()
     core_p.write_text(
@@ -208,8 +203,18 @@ def test_cli_validate_enable_mutation_testing_and_default_not_run(tmp_path: Path
         "    assert click.core.extra_check(100) is True\n",
         encoding="utf-8",
     )
-
     monkeypatch.setattr(BaselineIntegrityGate, "PINNED_CLICK_BASELINE", base_sha)
+    return intake_dir, tasks_dir, task_dir, base_sha
+
+
+def test_cli_validate_enable_mutation_testing_and_default_not_run(tmp_path: Path, capsys, monkeypatch):
+    """Fix 5: Verify --enable-mutation-testing enables G3 and attaches DiffScopedMutationEngine, while default keeps G3 NOT_RUN."""
+    from unittest.mock import patch
+    from task_factory.validation.gates.g3_mutation import MutationTestingGate
+    from task_factory.validation.gates.base import TaskValidationContext
+    from task_factory.validation.models import GateState, TaskPackageManifest
+
+    intake_dir, tasks_dir, task_dir, base_sha = _create_mini_click_workspace(tmp_path, monkeypatch)
 
     # 1. Default validate without --enable-mutation-testing leaves G3 NOT_RUN
     out_default = tmp_path / "report_default.json"
@@ -287,6 +292,7 @@ def test_cli_validate_enable_blind_solver_fails_closed_without_docker(tmp_path: 
     """CLI --enable-blind-solver must wire G4, remain NOT_RUN when disabled, and fail closed (BLOCKED -> exit 1) when Docker is unavailable."""
     import shutil
 
+    _, tasks_dir, _, _ = _create_mini_click_workspace(tmp_path, monkeypatch)
     out_file = tmp_path / "val_g4_cli.json"
     priv_dir = tmp_path / "g4_priv"
 
@@ -295,7 +301,9 @@ def test_cli_validate_enable_blind_solver_fails_closed_without_docker(tmp_path: 
 
     code = main([
         "validate",
-        "--task", "click_deprecation_metadata",
+        "--task", "click_cli_mut_test",
+        "--tasks-dir", str(tasks_dir),
+        "--workspace", str(tmp_path / "intake"),
         "--enable-blind-solver",
         "--g4-private-dir", str(priv_dir),
         "--output", str(out_file),
