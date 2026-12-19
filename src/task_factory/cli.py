@@ -624,6 +624,66 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     kb_export_parser.add_argument("output_path", help="Destination JSON file path")
     kb_export_parser.add_argument("--layer", default=None, help="Optional layer filter")
 
+    # scan subcommand (local-first project inventory)
+    scan_parser = subparsers.add_parser(
+        "scan",
+        help="Scan a local project directory and produce a structured project inventory.",
+        description="Scan a local project directory and produce a structured project inventory.",
+    )
+    scan_parser.add_argument(
+        "path",
+        nargs="?",
+        default=".",
+        help="Target project directory to scan (default: current directory '.')",
+    )
+    scan_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output structured scan report as JSON",
+    )
+    scan_parser.add_argument(
+        "--max-files",
+        type=int,
+        default=5000,
+        help="Maximum number of files to scan (default: 5000)",
+    )
+    scan_parser.add_argument(
+        "--max-depth",
+        type=int,
+        default=12,
+        help="Maximum directory traversal depth (default: 12)",
+    )
+
+    # explain subcommand (evidence-backed project understanding)
+    explain_parser = subparsers.add_parser(
+        "explain",
+        help="Scan a local project directory and explain its purpose, stack, architecture, and execution flow.",
+        description="Scan a local project directory and explain its purpose, stack, architecture, and execution flow.",
+    )
+    explain_parser.add_argument(
+        "path",
+        nargs="?",
+        default=".",
+        help="Target project directory to explain (default: current directory '.')",
+    )
+    explain_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output structured explanation report as JSON",
+    )
+    explain_parser.add_argument(
+        "--max-files",
+        type=int,
+        default=5000,
+        help="Maximum number of files to scan (default: 5000)",
+    )
+    explain_parser.add_argument(
+        "--max-depth",
+        type=int,
+        default=12,
+        help="Maximum directory traversal depth (default: 12)",
+    )
+
     # help subcommand
     help_parser = subparsers.add_parser(
         "help",
@@ -720,6 +780,37 @@ def main(argv: list[str] | None = None) -> int:
         else:
             avail = ", ".join(sorted(subparser_choices.keys())) if subparser_choices else "none"
             print(f"ERROR: Unknown command '{cmd_target}'. Available commands: {avail}", file=sys.stderr)
+            return 1
+
+    if args.command in ("scan", "explain"):
+        from task_factory.intelligence import (
+            ProjectExplainer,
+            ProjectScanner,
+            format_explain_report,
+            format_scan_report,
+        )
+
+        if args.max_files < 1 or args.max_depth < 1:
+            print("ERROR: --max-files and --max-depth must be positive integers.", file=sys.stderr)
+            return 1
+
+        try:
+            scanner = ProjectScanner(max_files=args.max_files, max_depth=args.max_depth)
+            scan_report = scanner.scan(args.path)
+            if args.command == "scan":
+                if args.json:
+                    print(json.dumps(scan_report.to_dict(), indent=2))
+                else:
+                    print(format_scan_report(scan_report))
+            else:
+                explanation = ProjectExplainer().explain(scan_report)
+                if args.json:
+                    print(json.dumps(explanation.to_dict(), indent=2))
+                else:
+                    print(format_explain_report(explanation))
+            return 0
+        except (ValueError, FileNotFoundError, NotADirectoryError, PermissionError, OSError) as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
             return 1
 
     cfg_path = getattr(args, "config_path", None)

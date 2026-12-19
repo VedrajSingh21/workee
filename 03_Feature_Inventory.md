@@ -1,3 +1,6 @@
+> [!NOTE]
+> **HISTORICAL REFERENCE (SUPERSEDED):** This document belongs to the Innodata AI Hackathon Track 1 (Coding Task Factory) phase of Workee. It is preserved for historical engineering context only and is superseded by `PRODUCT_SCOPE.md` and `CURRENT_STATE_AUDIT.md`.
+
 # Coding Task Factory — Complete Feature Inventory
 
 Feature priorities:

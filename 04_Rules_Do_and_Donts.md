@@ -1,3 +1,6 @@
+> [!NOTE]
+> **HISTORICAL REFERENCE (SUPERSEDED):** This document belongs to the Innodata AI Hackathon Track 1 (Coding Task Factory) phase of Workee. Its hackathon-specific product scope restrictions no longer apply; see `PRODUCT_VISION.md` and `PRODUCT_SCOPE.md`.
+
 # Coding Task Factory — Rules, Do's & Don'ts
 
 This is the project's operating rulebook. It separates event constraints, engineering, quality, security, workflow and presentation rules.

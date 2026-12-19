@@ -1,3 +1,6 @@
+> [!NOTE]
+> **HISTORICAL REFERENCE (SUPERSEDED):** This document belongs to the Innodata AI Hackathon Track 1 (Coding Task Factory) phase of Workee. It is preserved for historical engineering context only and is superseded by `ROADMAP.md`.
+
 # Coding Task Factory — Phases & Execution Roadmap
 
 This document defines what must exist at each phase, dependencies, exit criteria and fallback decisions. Do not start a later phase while the prior phase's exit criteria are unmet.

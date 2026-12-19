@@ -1,3 +1,6 @@
+> [!NOTE]
+> **HISTORICAL REFERENCE (SUPERSEDED):** This document belongs to the Innodata AI Hackathon Track 1 (Coding Task Factory) phase of Workee. It is preserved for historical engineering context only and is superseded by `ROADMAP.md` and `ARCHITECTURE.md`.
+
 # Detailed Implementation Plan: Coding Task Factory
 
 **Document Status:** Approved Engineering Execution Plan  

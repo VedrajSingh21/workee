@@ -1,3 +1,6 @@
+> [!NOTE]
+> **HISTORICAL REFERENCE (SUPERSEDED):** This document belongs to the Innodata AI Hackathon Track 1 (Coding Task Factory) phase of Workee. It is preserved for historical engineering context only and is superseded by `PRODUCT_VISION.md`, `CURRENT_STATE_AUDIT.md`, and `ARCHITECTURE.md`.
+
 # Project Understanding: Quality-Verified Coding Task Factory
 
 **Event:** Innodata AI Hackathon — Track 1: Coding Task Factory  
