@@ -227,6 +227,74 @@ class ActionRegistry:
                 parameters_schema={"type": "object", "properties": {}},
             ),
             ToolDefinition(
+                name="quality_check",
+                description=(
+                    "Runs report-only code quality, unusual-file/hygiene, and Python AST bug/security analysis "
+                    "on a local project folder or a public https://github.com/<owner>/<repo> URL (never modifies files)."
+                ),
+                parameters_schema={
+                    "type": "object",
+                    "properties": {
+                        "target": {
+                            "type": "string",
+                            "description": "Local folder path (default '.') or https://github.com/<owner>/<repo> URL",
+                        },
+                    },
+                },
+            ),
+            ToolDefinition(
+                name="scan_project",
+                description="Scans a local project directory and returns a structured inventory of languages, manifests, dependencies, and entry points.",
+                parameters_schema={
+                    "type": "object",
+                    "properties": {
+                        "target": {"type": "string", "description": "Local folder path (default '.')"},
+                    },
+                },
+            ),
+            ToolDefinition(
+                name="explain_project",
+                description="Scans a local project directory and produces an evidence-backed explanation of its purpose, stack, architecture, and execution flow.",
+                parameters_schema={
+                    "type": "object",
+                    "properties": {
+                        "target": {"type": "string", "description": "Local folder path (default '.')"},
+                    },
+                },
+            ),
+            ToolDefinition(
+                name="generate_local_tests",
+                description="Generates pytest unit, contract, and negative test cases for a local Python project and optionally runs them in an isolated sandbox.",
+                parameters_schema={
+                    "type": "object",
+                    "properties": {
+                        "target": {"type": "string", "description": "Local folder path (default '.')"},
+                        "run_tests": {"type": "boolean", "description": "Run generated tests with pytest (default true)"},
+                        "write": {"type": "boolean", "description": "Write test files to disk (default false; requires confirmation)"},
+                    },
+                },
+            ),
+            ToolDefinition(
+                name="gap_and_feature_analysis",
+                description="Runs technical gap analysis and real-world feature discovery on a local project or https://github.com/<owner>/<repo> URL.",
+                parameters_schema={
+                    "type": "object",
+                    "properties": {
+                        "target": {"type": "string", "description": "Local folder path (default '.') or GitHub URL"},
+                    },
+                },
+            ),
+            ToolDefinition(
+                name="simulate_audience",
+                description="Simulates target user personas to evaluate UX, confusing workflows, and adoption barriers (always labeled [SIMULATED]).",
+                parameters_schema={
+                    "type": "object",
+                    "properties": {
+                        "target": {"type": "string", "description": "Local folder path (default '.') or GitHub URL"},
+                    },
+                },
+            ),
+            ToolDefinition(
                 name="get_progress",
                 description="Audits real workspace artifacts and evaluates pipeline progress truthfully across all factory stages.",
                 parameters_schema={
@@ -270,6 +338,8 @@ class ActionRegistry:
             "generate_tests",
         ):
             return True
+        if action_name == "generate_local_tests":
+            return isinstance(arguments, dict) and bool(arguments.get("write", False))
         if action_name == "validate_tasks":
             if isinstance(arguments, dict) and bool(arguments.get("overwrite", False)):
                 return True
@@ -935,3 +1005,175 @@ class ActionRegistry:
             f"Timeout: {self.config.timeout_seconds}s"
         )
         return ActionResult(action_name="show_config", success=True, summary=summary, data=cfg_dict)
+
+    def _action_quality_check(self, args: Dict[str, Any]) -> ActionResult:
+        from task_factory.intelligence import (
+            CodeQualityAnalyzer,
+            ProjectScanner,
+            clone_github_sandbox,
+            format_quality_report,
+            is_github_url,
+            resolve_quality_provider,
+        )
+
+        target = str(args.get("target") or ".").strip()
+        effective_provider = resolve_quality_provider(None)
+        scanner = ProjectScanner()
+        analyzer = CodeQualityAnalyzer()
+
+        if is_github_url(target):
+            with clone_github_sandbox(target) as (repo_dir, _owner, _repo):
+                scan_report = scanner.scan(repo_dir)
+                report = analyzer.analyze(
+                    repo_dir,
+                    scan_report,
+                    source_type="github",
+                    target_label=target,
+                    provider_name=effective_provider,
+                    run_tests=False,
+                )
+        else:
+            resolved = self._resolve_permitted_workspace_path(target)
+            scan_report = scanner.scan(resolved)
+            report = analyzer.analyze(
+                Path(scan_report.project_root),
+                scan_report,
+                source_type="local",
+                target_label=target,
+                provider_name=effective_provider,
+                run_tests=False,
+            )
+
+        return ActionResult(
+            action_name="quality_check",
+            success=True,
+            summary=format_quality_report(report),
+            data=report.to_dict(),
+        )
+
+    def _action_scan_project(self, args: Dict[str, Any]) -> ActionResult:
+        from task_factory.intelligence import ProjectScanner, format_scan_report
+
+        target = str(args.get("target") or ".").strip()
+        resolved = self._resolve_permitted_workspace_path(target)
+        report = ProjectScanner().scan(resolved)
+        return ActionResult(
+            action_name="scan_project",
+            success=True,
+            summary=format_scan_report(report),
+            data=report.to_dict(),
+        )
+
+    def _action_explain_project(self, args: Dict[str, Any]) -> ActionResult:
+        from task_factory.intelligence import ProjectExplainer, ProjectScanner, format_explain_report
+
+        target = str(args.get("target") or ".").strip()
+        resolved = self._resolve_permitted_workspace_path(target)
+        scan_report = ProjectScanner().scan(resolved)
+        explanation = ProjectExplainer().explain(scan_report)
+        return ActionResult(
+            action_name="explain_project",
+            success=True,
+            summary=format_explain_report(explanation),
+            data=explanation.to_dict(),
+        )
+
+    def _action_generate_local_tests(self, args: Dict[str, Any]) -> ActionResult:
+        from task_factory.intelligence import (
+            LocalTestGenerator,
+            ProjectScanner,
+            format_test_gen_report,
+        )
+
+        target = str(args.get("target") or ".").strip()
+        resolved = self._resolve_permitted_workspace_path(target)
+        run_tests = bool(args.get("run_tests", True))
+        write_files = bool(args.get("write", False))
+
+        scan_report = ProjectScanner().scan(resolved)
+        report = LocalTestGenerator().generate(
+            Path(scan_report.project_root),
+            scan_report,
+            write_files=write_files,
+            run_tests=run_tests,
+        )
+        return ActionResult(
+            action_name="generate_local_tests",
+            success=report.execution.status not in ("FAILED", "ERROR"),
+            summary=format_test_gen_report(report),
+            data=report.to_dict(),
+        )
+
+    def _action_gap_and_feature_analysis(self, args: Dict[str, Any]) -> ActionResult:
+        from task_factory.intelligence import (
+            CodeQualityAnalyzer,
+            GapAndFeatureAnalyzer,
+            ProjectScanner,
+            clone_github_sandbox,
+            format_gaps_report,
+            is_github_url,
+            resolve_quality_provider,
+        )
+
+        target = str(args.get("target") or ".").strip()
+        effective_provider = resolve_quality_provider(None)
+        scanner = ProjectScanner()
+        qa = CodeQualityAnalyzer()
+        ga = GapAndFeatureAnalyzer()
+
+        if is_github_url(target):
+            with clone_github_sandbox(target) as (repo_dir, _owner, _repo):
+                scan_report = scanner.scan(repo_dir)
+                q_report = qa.analyze(repo_dir, scan_report, source_type="github", target_label=target, provider_name="mock", suggest_fixes=False)
+                report = ga.analyze(scan_report, q_report, source_type="github", target_label=target, provider_name=effective_provider)
+        else:
+            resolved = self._resolve_permitted_workspace_path(target)
+            scan_report = scanner.scan(resolved)
+            q_report = qa.analyze(Path(scan_report.project_root), scan_report, source_type="local", target_label=target, provider_name="mock", suggest_fixes=False)
+            report = ga.analyze(scan_report, q_report, source_type="local", target_label=target, provider_name=effective_provider)
+
+        return ActionResult(
+            action_name="gap_and_feature_analysis",
+            success=True,
+            summary=format_gaps_report(report),
+            data=report.to_dict(),
+        )
+
+    def _action_simulate_audience(self, args: Dict[str, Any]) -> ActionResult:
+        from task_factory.intelligence import (
+            CodeQualityAnalyzer,
+            GapAndFeatureAnalyzer,
+            ProjectScanner,
+            SimulatedAudienceEngine,
+            clone_github_sandbox,
+            format_audience_report,
+            is_github_url,
+            resolve_quality_provider,
+        )
+
+        target = str(args.get("target") or ".").strip()
+        effective_provider = resolve_quality_provider(None)
+        scanner = ProjectScanner()
+        qa = CodeQualityAnalyzer()
+        ga = GapAndFeatureAnalyzer()
+        ae = SimulatedAudienceEngine()
+
+        if is_github_url(target):
+            with clone_github_sandbox(target) as (repo_dir, _owner, _repo):
+                scan_report = scanner.scan(repo_dir)
+                q_report = qa.analyze(repo_dir, scan_report, source_type="github", target_label=target, provider_name="mock", suggest_fixes=False)
+                g_report = ga.analyze(scan_report, q_report, source_type="github", target_label=target, provider_name="mock")
+                report = ae.evaluate(scan_report, g_report, source_type="github", target_label=target, provider_name=effective_provider)
+        else:
+            resolved = self._resolve_permitted_workspace_path(target)
+            scan_report = scanner.scan(resolved)
+            q_report = qa.analyze(Path(scan_report.project_root), scan_report, source_type="local", target_label=target, provider_name="mock", suggest_fixes=False)
+            g_report = ga.analyze(scan_report, q_report, source_type="local", target_label=target, provider_name="mock")
+            report = ae.evaluate(scan_report, g_report, source_type="local", target_label=target, provider_name=effective_provider)
+
+        return ActionResult(
+            action_name="simulate_audience",
+            success=True,
+            summary=format_audience_report(report),
+            data=report.to_dict(),
+        )

@@ -461,12 +461,12 @@ def run_agent_repl(
         model_label = f" ({getattr(provider, 'model_name', '')})" if hasattr(provider, "model_name") else ""
         banner = (
             "╭──────────────────────────────────────────────╮\n"
-            "│              Workee (RepoMind)               │\n"
-            "│       Repository Intelligence & Task Factory │\n"
+            "│       Workee - A Coding Task Factory         │\n"
+            "│   Developer Intelligence & AI CTO CLI        │\n"
             "╰──────────────────────────────────────────────╯\n\n"
             f"Active AI Provider: {provider_name.upper()}{model_label}\n\n"
-            "Workee CLI — Welcome to RepoMind! Ask questions, inspect repositories, analyze code,\n"
-            "discover opportunities, generate benchmark tasks, and validate results.\n\n"
+            "Welcome to Workee! Drop a GitHub URL (https://github.com/...) to run a quality audit,\n"
+            "or ask to 'scan .', 'explain .', 'quality .', or inspect your project.\n\n"
             "Type 'help' for commands or 'exit' to close.\n"
         )
         print(banner)
@@ -483,14 +483,14 @@ def run_agent_repl(
                     continue
                 lower_line = line.lower()
                 if lower_line in ("exit", "quit", ":q"):
-                    print("Workee: Exiting RepoMind session. Goodbye!")
+                    print("Workee: Exiting session. Goodbye!")
                     break
                 if lower_line == "help":
                     help_text = (
-                        "\nWorkee / RepoMind Interactive Conversational Session Help:\n"
+                        "\nWorkee Interactive Conversational Session Help:\n"
                         "  You can ask questions or give instructions naturally, for example:\n"
-                        "    - 'inspect repository click'\n"
-                        "    - 'discover feature opportunities for click'\n"
+                        "    - 'https://github.com/owner/repo' (report-only GitHub quality audit)\n"
+                        "    - 'scan .' / 'explain .' / 'quality .'\n"
                         "    - 'list benchmark tasks'\n"
                         "    - 'show project configuration'\n"
                         "    - 'validate tasks'\n\n"
@@ -508,7 +508,7 @@ def run_agent_repl(
                     continue
                 if lower_line == "commands":
                     commands_text = (
-                        "\nWorkee — Available RepoMind Factory Actions:\n"
+                        "\nWorkee — Available Actions:\n"
                         "  intake              Clone or fetch approved repository at immutable commit\n"
                         "  inspect_repository  Static AST code analysis and inventory\n"
                         "  discover_features   Discover extension points and feature opportunities\n"
@@ -525,7 +525,7 @@ def run_agent_repl(
                     cfg_src = getattr(cfg, "config_source", None) or "Default Settings"
                     model_str = getattr(provider, "model_name", "N/A")
                     status_text = (
-                        f"\nWorkee / RepoMind Session Status:\n"
+                        f"\nWorkee Session Status:\n"
                         f"  Provider:         {provider_name.upper()}\n"
                         f"  Model:            {model_str}\n"
                         f"  Config Source:    {cfg_src}\n"

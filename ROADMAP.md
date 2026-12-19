@@ -20,7 +20,7 @@
   - Generalize `BaseRepositoryAnalyzer` / `RepositoryIndex` for arbitrary local Python projects (removing the 120-module cap or prioritizing entrypoints/packages cleanly).
   - Resolve Windows/sandbox test fragility in `tests/unit/validation/test_g4_linux_preflight.py` (skip/mark POSIX-only bash checks cleanly when MSYS bash is unavailable).
 - **Phase 1 Task 01 (Completed):** Implemented `src/task_factory/intelligence/` (`FilesystemScanner`, `TechDetector`, `PythonLanguageAnalyzer`, `ProjectScanner`, `ProjectExplainer`) and CLI commands `workee scan [path]` and `workee explain [path]`.
-- **Remaining in Phase 1:** Decouple `config.py` and `cli.py` from legacy Click-only assumptions.
+- **Phase 1 Cleanup (Completed):** Decoupled `config.py` with `WorkeeLocalConfig` / `load_workee_config()` (supporting `.workee.toml` and `require_approved_repo=False`), extracted CLI command handlers into `src/task_factory/cli_handlers.py`, and removed duplicated `config validate` logic.
 - **Dependencies:** None (pure Python standard library + existing `git.py` / `tomllib`).
 - **Tests:** Unit tests for arbitrary local repo scanning, tech-version detection, and non-Click Python AST analysis.
 - **Acceptance Criteria:**
@@ -41,10 +41,9 @@
 - **Required Modifications:**
   - Unify duplicated worktree + `pytest` execution logic (`feature_tests/runner.py` vs `validation/gates/g1_nop.py`, `g2_oracle.py`) into a shared local test runner.
   - Decouple `discovery/` and `validation/taxonomy.py` from Click-only rules when operating in local-project mode.
-- **New Modules:**
-  - `CodeQualityAnalyzer` (deterministic AST complexity, duplication, bare `except:`, unused/dead code, missing error handling, severity + line citations).
-  - `LocalTestGenerator` & `LocalTestRunner` (generates unit/edge/negative `pytest` cases, executes them safely with `shell=False`, and reports empirical pass/fail results).
-  - `TechnicalGapAnalyzer` & `FeatureDiscoveryAdvisor` (identifies architectural/integration/test gaps and prioritizes real-world features by impact, feasibility, and complexity).
+- **Phase 2 Task 01 (Completed):** Implemented `workee quality [target]` (`src/task_factory/intelligence/quality.py`, `github_ingest.py`, `js_analyzer.py`, `llm_reviewer.py`, `patch_verifier.py`) with optional Gemini & GitHub Models (`copilot`) providers.
+- **Phase 2 Task 02 (Completed):** Implemented `workee test-gen [path]` (`src/task_factory/intelligence/test_gen.py`) for AST-driven `pytest` generation and sandboxed/local execution.
+- **Phase 2 Task 03 (Completed):** Implemented `workee gaps [target]` (`src/task_factory/intelligence/gaps_and_features.py`) for technical gap analysis and real-world feature discovery.
 - **Dependencies:** Phase 1 (`ProjectUnderstandingEngine`, `EnvironmentDetector`).
 - **Tests:** Unit + integration tests against sample local Python repos (including intentional code smells and failing/passing generated tests).
 - **Acceptance Criteria:**
@@ -85,8 +84,7 @@
   - Phase 1 `ProjectUnderstandingEngine`
 - **Required Modifications:**
   - Add `SIMULATED` epistemic classification alongside `CONFIRMED`, `INFERRED`, and `UNKNOWN`.
-- **New Modules:**
-  - `SimulatedAudienceEngine` (infers product purpose and user segments from repo docs/CLI/UI/APIs, generates structured personas, evaluates workflows/friction/missing features, and outputs a consolidated report).
+- **Status:** Completed — Implemented `SimulatedAudienceEngine` (`src/task_factory/intelligence/audience.py`), CLI command `workee audience [target]`, and `simulate_audience` agent tool with strict `[SIMULATED]` epistemic tagging.
 - **Dependencies:** Phases 1 & 3.
 - **Tests:** Schema, labeling, and epistemic-boundary tests ensuring simulated feedback is always tagged `[SIMULATED]` and never mixed with verified `pytest` results.
 - **Acceptance Criteria:**

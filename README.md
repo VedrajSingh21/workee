@@ -52,6 +52,10 @@ Workee is evolving from its original **Coding Task Factory** foundation (`src/ta
 
 ### Implemented & Reusable Today
 - **Local Project Scanning & Understanding (`workee scan [path]`, `workee explain [path]`):** Read-only, offline-capable local repository scanner (`src/task_factory/intelligence/`) with bounded traversal, symlink/permission/secret safety, manifest/dependency/entry-point/tech-version detection, Python AST analysis, and evidence-backed project explanation (`CONFIRMED`, `INFERRED`, `UNKNOWN`).
+- **Report-Only Code Quality Analysis (`workee quality [target]`):** Analyzes local directories or sandbox-cloned public GitHub URLs (`https://github.com/<owner>/<repo>`), detects unusual/binary/temp/secret files, runs deterministic Python AST + JS/TS static checks (`CONFIRMED`), supports optional `--provider gemini` / `--provider copilot` review (`INFERRED`) and sandbox-verified fix diffs, and never modifies target files.
+- **Automatic Test Case Generation (`workee test-gen [path]`):** Generates `pytest` unit, signature-contract, and negative test cases for local Python modules (`--write` to save, `--run` to execute in an isolated sandbox or locally and report real pass/fail counts).
+- **Technical Gap Analysis & Feature Discovery (`workee gaps [target]`):** Identifies missing tests, CI, manifests, docs, and security/error-handling gaps (`CONFIRMED`) and recommends prioritized real-world features (`INFERRED`).
+- **AI-Simulated Audience (`workee audience [target]`):** Generates target user personas to evaluate UX, confusing workflows, and adoption barriers (always labeled `[SIMULATED]`, distinct from real user research).
 - **Conversational Terminal Agent (`workee`, `workee chat`, `workee agent`):** Offline deterministic `MockProvider` by default; optional `GeminiProvider` (`--provider gemini` with `GEMINI_API_KEY`). Enforces workspace path confinement, secret redaction, prompt-injection sanitization, `[y/N]` confirmation for mutations, and zero unrestricted shell execution.
 - **Local Workspace & Python AST Indexing (`agent/repo_intelligence.py`, `analyzers/python_ast.py`):** Scans any local Git/Python workspace, parses `.py` ASTs without code execution, extracts symbols/signatures/docstrings, and surfaces initial improvement findings.
 - **Layered Knowledge & Hybrid Retrieval (`agent/knowledge*.py`, `agent/retrieval.py`):** 6-layer persistent knowledge store with epistemic status tracking (`CONFIRMED`, `INFERRED`, `UNKNOWN`).
@@ -80,6 +84,19 @@ pip install -e ".[dev]"
 workee scan .
 workee explain .
 workee scan /path/to/repo --json
+
+# Run report-only code quality analysis (local folder or GitHub URL)
+workee quality .
+workee quality https://github.com/pallets/click --json
+
+# Generate & run pytest test cases for a local Python project
+workee test-gen . --run
+
+# Run technical gap analysis & feature discovery
+workee gaps .
+
+# Run AI-simulated audience evaluation (labeled [SIMULATED])
+workee audience .
 
 # Launch Conversational AI CTO (offline mock provider)
 workee

@@ -1,0 +1,694 @@
+"""
+Modular CLI command handlers extracted from `task_factory.cli`.
+
+Handlers that instantiate legacy factory services accept `cli_ns` (the
+`task_factory.cli` module) so existing unit-test mocks targeting
+`task_factory.cli.<Symbol>` continue to intercept calls transparently.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any, Optional
+
+from task_factory.config import (
+    ConfigurationError,
+    TaskFactoryConfig,
+    load_workee_config,
+    validate_configuration,
+)
+
+
+def handle_help(argv: list[str], parser: argparse.ArgumentParser) -> int:
+    """Handle `workee help [subcommand [nested]]`."""
+    if len(argv) <= 1:
+        parser.print_help()
+        return 0
+
+    cmd_target = argv[1]
+    subparser_choices = None
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            subparser_choices = action.choices
+            break
+
+    if subparser_choices and cmd_target in subparser_choices:
+        target_parser = subparser_choices[cmd_target]
+        if len(argv) > 2:
+            nested_target = argv[2]
+            for subaction in target_parser._actions:
+                if isinstance(subaction, argparse._SubParsersAction):
+                    if nested_target in subaction.choices:
+                        subaction.choices[nested_target].print_help()
+                        return 0
+        target_parser.print_help()
+        return 0
+
+    avail = ", ".join(sorted(subparser_choices.keys())) if subparser_choices else "none"
+    print(f"ERROR: Unknown command '{cmd_target}'. Available commands: {avail}", file=sys.stderr)
+    return 1
+
+
+def handle_scan_or_explain(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
+    """Handle `workee scan` and `workee explain` using local-first config."""
+    from task_factory.intelligence import (
+        ProjectExplainer,
+        ProjectScanner,
+        format_explain_report,
+        format_scan_report,
+    )
+
+    try:
+        local_cfg = load_workee_config(
+            config_path=cfg_path,
+            cli_overrides={
+                "max_files": getattr(args, "max_files", None),
+                "max_depth": getattr(args, "max_depth", None),
+            },
+        )
+    except ConfigurationError as exc:
+        print(f"CONFIGURATION ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    if local_cfg.max_scan_files < 1 or local_cfg.max_scan_depth < 1:
+        print("ERROR: --max-files and --max-depth must be positive integers.", file=sys.stderr)
+        return 1
+
+    try:
+        scanner = ProjectScanner(
+            max_files=local_cfg.max_scan_files,
+            max_depth=local_cfg.max_scan_depth,
+        )
+        scan_report = scanner.scan(args.path)
+        if args.command == "scan":
+            if args.json:
+                print(json.dumps(scan_report.to_dict(), indent=2))
+            else:
+                print(format_scan_report(scan_report))
+        else:
+            explanation = ProjectExplainer().explain(scan_report)
+            if args.json:
+                print(json.dumps(explanation.to_dict(), indent=2))
+            else:
+                print(format_explain_report(explanation))
+        return 0
+    except (ValueError, FileNotFoundError, NotADirectoryError, PermissionError, OSError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+
+def handle_quality(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
+    """Handle `workee quality <path-or-github-url>` (strictly report-only)."""
+    from task_factory.agent.providers import ProviderError
+    from task_factory.intelligence import (
+        CodeQualityAnalyzer,
+        GitHubIngestError,
+        ProjectScanner,
+        clone_github_sandbox,
+        format_quality_report,
+        is_github_url,
+        resolve_quality_provider,
+    )
+
+    try:
+        local_cfg = load_workee_config(
+            config_path=cfg_path,
+            cli_overrides={
+                "max_files": getattr(args, "max_files", None),
+                "max_depth": getattr(args, "max_depth", None),
+                "provider": getattr(args, "provider", None),
+                "model": getattr(args, "model", None),
+            },
+        )
+    except ConfigurationError as exc:
+        print(f"CONFIGURATION ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    if local_cfg.max_scan_files < 1 or local_cfg.max_scan_depth < 1:
+        print("ERROR: --max-files and --max-depth must be positive integers.", file=sys.stderr)
+        return 1
+
+    target = args.target
+    run_tests = bool(getattr(args, "run_tests", False))
+    yes_confirmed = bool(getattr(args, "yes", False))
+    effective_provider = resolve_quality_provider(
+        getattr(args, "provider", None),
+        getattr(args, "api_key", None),
+    )
+
+    if is_github_url(target) and run_tests and not yes_confirmed:
+        print(
+            "ERROR: Executing tests on an untrusted remote GitHub repository requires explicit '--yes' confirmation.",
+            file=sys.stderr,
+        )
+        return 1
+
+    scanner = ProjectScanner(
+        max_files=local_cfg.max_scan_files,
+        max_depth=local_cfg.max_scan_depth,
+    )
+    analyzer = CodeQualityAnalyzer()
+
+    try:
+        if is_github_url(target):
+            with clone_github_sandbox(target) as (repo_dir, _owner, _repo):
+                scan_report = scanner.scan(repo_dir)
+                report = analyzer.analyze(
+                    repo_dir,
+                    scan_report,
+                    source_type="github",
+                    target_label=target,
+                    provider_name=effective_provider,
+                    api_key=getattr(args, "api_key", None),
+                    model_name=getattr(args, "model", None),
+                    run_tests=run_tests,
+                )
+        else:
+            scan_report = scanner.scan(target)
+            report = analyzer.analyze(
+                Path(scan_report.project_root),
+                scan_report,
+                source_type="local",
+                target_label=target,
+                provider_name=effective_provider,
+                api_key=getattr(args, "api_key", None),
+                model_name=getattr(args, "model", None),
+                run_tests=run_tests,
+            )
+    except (
+        GitHubIngestError,
+        ProviderError,
+        ValueError,
+        FileNotFoundError,
+        NotADirectoryError,
+        PermissionError,
+        OSError,
+    ) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    rendered = json.dumps(report.to_dict(), indent=2) if args.json else format_quality_report(report)
+    print(rendered)
+
+    out_path = getattr(args, "output", None)
+    if out_path:
+        from task_factory.intelligence import format_quality_markdown
+
+        dest = Path(out_path)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if not args.json and dest.suffix.lower() == ".md":
+            dest.write_text(format_quality_markdown(report) + "\n", encoding="utf-8")
+        else:
+            dest.write_text(rendered + "\n", encoding="utf-8")
+
+    return 0
+
+
+def handle_config_validate(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
+    """Single canonical handler for `workee config validate`."""
+    is_valid, errors, cfg = validate_configuration(config_path=cfg_path)
+    status_str = "VALID" if is_valid else "INVALID"
+    cfg_source = (cfg.config_source if cfg else None) or cfg_path or "Default Settings"
+
+    if args.json:
+        out = {
+            "status": status_str,
+            "config_source": cfg_source,
+            "errors": errors,
+            "config": cfg.to_dict() if cfg else None,
+        }
+        print(json.dumps(out, indent=2))
+    else:
+        print("============================================================")
+        print(f"CONFIGURATION INTEGRITY: {status_str}")
+        print("============================================================")
+        print(f"Config Source:  {cfg_source}")
+        if errors:
+            for err in errors:
+                print(f"  - ERROR: {err}")
+        else:
+            print("  * All configured paths and approved repositories are valid.")
+        print("============================================================")
+    return 0 if is_valid else 1
+
+
+def handle_config_show(args: argparse.Namespace, cfg: TaskFactoryConfig) -> int:
+    """Handle `workee config show`."""
+    if args.json:
+        print(json.dumps(cfg.to_dict(), indent=2))
+    else:
+        print("============================================================")
+        print("TASK FACTORY CONFIGURATION")
+        print("============================================================")
+        print(f"Config Source:      {cfg.config_source or 'Default Settings'}")
+        print(f"Workspace Root:     {cfg.workspace_root}")
+        print(f"Tasks Directory:    {cfg.tasks_dir}")
+        print(f"Intake Directory:   {cfg.intake_dir}")
+        print(f"Default Repository: {cfg.default_repo}")
+        print(f"Python Executable:  {cfg.python_bin}")
+        print(f"Timeout Seconds:    {cfg.timeout_seconds}s")
+        print("Pinned Commits:")
+        for r_id, sha in cfg.pinned_commits.items():
+            print(f"  - {r_id}: {sha}")
+        print("============================================================")
+    return 0
+
+
+def handle_tasks(args: argparse.Namespace, cfg: TaskFactoryConfig, cli_ns: Any) -> int:
+    """Handle `workee tasks list|info`."""
+    tasks_dir = Path(args.tasks_dir).resolve() if getattr(args, "tasks_dir", None) else cfg.tasks_dir.resolve()
+    if not tasks_dir.is_dir():
+        print(f"ERROR: Tasks directory not found: {tasks_dir}", file=sys.stderr)
+        return 1
+
+    engine = cli_ns.QualityValidationEngine(workspace_root=cfg.workspace_root, tasks_dir=tasks_dir)
+
+    if args.tasks_action == "list":
+        manifests = engine.discover_benchmark_tasks()
+        if args.json:
+            print(json.dumps([m.to_dict() for m in manifests], indent=2))
+        else:
+            print("============================================================")
+            print(f"BENCHMARK TASKS ({len(manifests)} discovered)")
+            print("============================================================")
+            for m in manifests:
+                print(f"  * {m.task_id}")
+                print(f"      Name:         {m.task_name}")
+                print(f"      Schema:       {m.schema_version}")
+                print(f"      Base Commit:  {m.base_commit[:16]}...")
+                print(f"      Tests:        {m.test_count} ({m.test_hash[:12]}...)")
+                print(f"      Package Hash: {m.package_hash[:16]}...")
+            print("============================================================")
+        return 0
+
+    if args.tasks_action == "info":
+        target = args.task_name
+        manifests = engine.discover_benchmark_tasks(task_filter=target)
+        if not manifests:
+            print(f"ERROR: Benchmark task not found: {target}", file=sys.stderr)
+            return 1
+
+        m = manifests[0]
+        if args.json:
+            print(json.dumps(m.to_dict(), indent=2))
+        else:
+            print("============================================================")
+            print(f"TASK DETAILS: {m.task_id}")
+            print("============================================================")
+            print(f"Name:                   {m.task_name}")
+            print(f"Directory:              {m.task_dir}")
+            print(f"Schema Version:         {m.schema_version}")
+            print(f"Base Pinned Commit:     {m.base_commit}")
+            print(f"Instruction Word Count: {m.instruction_word_count}")
+            print(f"Test Count:             {m.test_count}")
+            print("Per-File Test Breakdown:")
+            for fname, cnt in m.per_file_test_counts.items():
+                print(f"  - {fname}: {cnt}")
+            print(f"Composite Test Hash:    {m.test_hash}")
+            print(f"Patch Hash:             {m.patch_hash}")
+            print(f"Package Hash:           {m.package_hash}")
+            print("============================================================")
+        return 0
+
+    return 1
+
+
+def handle_knowledge(args: argparse.Namespace, cfg: TaskFactoryConfig) -> int:
+    """Handle `workee knowledge <action>`."""
+    from task_factory.agent import (
+        ContextRetriever,
+        KnowledgeLayer,
+        get_knowledge_base,
+        get_or_build_repository_index,
+        is_repository_index_stale,
+    )
+
+    store_path = (cfg.workspace_root / "knowledge" / "knowledge_store.json").resolve()
+    kb = get_knowledge_base(store_path=store_path)
+    idx = get_or_build_repository_index(workspace_root=cfg.workspace_root)
+    kb.sync_repository_index(idx)
+
+    def _parse_layer(val: Optional[str]) -> Optional[KnowledgeLayer]:
+        if not val:
+            return None
+        return KnowledgeLayer(val.strip().lower())
+
+    try:
+        if args.knowledge_action == "stats":
+            stats = kb.get_stats()
+            if args.json:
+                print(json.dumps(stats, indent=2))
+            else:
+                print("============================================================")
+                print("REPOMIND KNOWLEDGE BASE STATISTICS")
+                print("============================================================")
+                print(f"Total Records:   {stats['total_records']}")
+                print(f"Store Path:      {stats['store_path']}")
+                print(f"Stale Records:   {stats['stale_records_count']}")
+                print("By Layer:")
+                for layer_name, count in sorted(stats["by_layer"].items()):
+                    print(f"  - {layer_name}: {count}")
+                print("Packs:")
+                for p in stats["packs"]:
+                    print(f"  * {p['pack_id']} v{p['version']} ({p['layer']}): {p['records']} records")
+                print("============================================================")
+            return 0
+
+        if args.knowledge_action == "list":
+            layer_enum = _parse_layer(getattr(args, "layer", None))
+            records = kb.all_entries(layer=layer_enum)
+            if args.json:
+                print(json.dumps([r.to_dict() for r in records], indent=2))
+            else:
+                print(f"KNOWLEDGE RECORDS ({len(records)}):")
+                for r in records:
+                    print(f"  * [{r.layer.value}] {r.key}: {r.title} (v{r.version})")
+            return 0
+
+        if args.knowledge_action == "search":
+            layer_enum = _parse_layer(getattr(args, "layer", None))
+            retriever = ContextRetriever(knowledge_base=kb)
+            res = retriever.retrieve(query=args.query, layer_filter=layer_enum)
+            entries = res.diagnostics.selected_entries[: args.limit]
+            if args.json:
+                print(json.dumps({
+                    "entries": [e.to_dict() for e in entries],
+                    "diagnostics": res.diagnostics.to_dict(),
+                }, indent=2))
+            else:
+                print(f"SEARCH RESULTS ({len(entries)}, confidence={res.diagnostics.retrieval_confidence}):")
+                for e in entries:
+                    print(f"  * [{e.layer}] {e.key} (score={e.score}): {e.title} [{e.source}]")
+            return 0
+
+        if args.knowledge_action == "inspect":
+            rec = kb.get_entry(args.key)
+            if rec is None:
+                print(f"ERROR: Knowledge record not found: {args.key}", file=sys.stderr)
+                return 1
+            if args.json:
+                print(json.dumps(rec.to_dict(), indent=2))
+            else:
+                print(f"KEY:      {rec.key}")
+                print(f"LAYER:    {rec.layer.value}")
+                print(f"TITLE:    {rec.title}")
+                print(f"SOURCE:   {rec.source}")
+                print(f"VERSION:  {rec.version}")
+                print(f"SUMMARY:  {rec.summary}")
+                print(f"DETAILS:\n{rec.details}")
+            return 0
+
+        if args.knowledge_action == "rebuild-index":
+            rebuilt = get_or_build_repository_index(workspace_root=cfg.workspace_root, force_refresh=True)
+            synced_count = kb.sync_repository_index(rebuilt)
+            out_data = {
+                "repository": rebuilt.repo_name,
+                "branch": rebuilt.active_branch,
+                "head_commit": rebuilt.head_commit,
+                "modules_indexed": len(rebuilt.modules),
+                "test_files": len(rebuilt.test_files),
+                "repository_records_synced": synced_count,
+                "fingerprint": rebuilt.fingerprint,
+            }
+            if args.json:
+                print(json.dumps(out_data, indent=2))
+            else:
+                print(f"Rebuilt repository index for '{rebuilt.repo_name}': {len(rebuilt.modules)} modules, {len(rebuilt.test_files)} test files, {synced_count} KB records synced.")
+            return 0
+
+        if args.knowledge_action == "check-stale":
+            stale_recs = kb.check_stale_records()
+            ws_stale = is_repository_index_stale(idx)
+            out_data = {
+                "workspace_index_stale": ws_stale,
+                "stale_records_count": len(stale_recs),
+                "stale_keys": [r.key for r in stale_recs],
+            }
+            if args.json:
+                print(json.dumps(out_data, indent=2))
+            else:
+                print(f"Workspace index stale: {ws_stale}; Stale KB records: {len(stale_recs)}")
+            return 0
+
+        if args.knowledge_action == "export":
+            layer_enum = _parse_layer(getattr(args, "layer", None))
+            out_path = kb.export_json(Path(args.output_path).resolve(), layer=layer_enum)
+            print(f"Exported knowledge base to {out_path}")
+            return 0
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    return 1
+
+
+def handle_chat_agent(args: argparse.Namespace, cfg: Optional[TaskFactoryConfig]) -> int:
+    """Handle `workee chat` and `workee agent`."""
+    from task_factory.agent import run_agent_repl
+
+    provider = "mock" if getattr(args, "mock_agent", False) else args.provider
+    return run_agent_repl(
+        provider_name=provider,
+        api_key=args.api_key,
+        model_name=getattr(args, "model", None),
+        config=cfg,
+        single_prompt=args.prompt,
+    )
+
+
+def handle_test_gen(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
+    """Handle `workee test-gen [path]`."""
+    from task_factory.intelligence import (
+        LocalTestGenerator,
+        ProjectScanner,
+        format_test_gen_report,
+    )
+
+    try:
+        local_cfg = load_workee_config(
+            config_path=cfg_path,
+            cli_overrides={
+                "max_files": getattr(args, "max_files", None),
+                "max_depth": getattr(args, "max_depth", None),
+            },
+        )
+    except ConfigurationError as exc:
+        print(f"CONFIGURATION ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    if local_cfg.max_scan_files < 1 or local_cfg.max_scan_depth < 1:
+        print("ERROR: --max-files and --max-depth must be positive integers.", file=sys.stderr)
+        return 1
+
+    max_targets = getattr(args, "max_targets", 8)
+    if max_targets < 1:
+        print("ERROR: --max-targets must be a positive integer.", file=sys.stderr)
+        return 1
+
+    try:
+        scan_report = ProjectScanner(
+            max_files=local_cfg.max_scan_files,
+            max_depth=local_cfg.max_scan_depth,
+        ).scan(args.path)
+        root = Path(scan_report.project_root)
+        out_dir = Path(args.output_dir).resolve() if getattr(args, "output_dir", None) else None
+        report = LocalTestGenerator().generate(
+            root,
+            scan_report,
+            output_dir=out_dir,
+            write_files=bool(getattr(args, "write", False)),
+            run_tests=bool(getattr(args, "run", False)),
+            max_targets=max_targets,
+        )
+        if args.json:
+            print(json.dumps(report.to_dict(), indent=2))
+        else:
+            print(format_test_gen_report(report))
+        if report.execution.status in ("FAILED", "ERROR"):
+            return 1
+        return 0
+    except (ValueError, FileNotFoundError, NotADirectoryError, PermissionError, OSError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+
+def handle_audience(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
+    """Handle `workee audience [target]` (AI-simulated user persona evaluation)."""
+    from task_factory.agent.providers import ProviderError
+    from task_factory.intelligence import (
+        CodeQualityAnalyzer,
+        GapAndFeatureAnalyzer,
+        GitHubIngestError,
+        ProjectScanner,
+        SimulatedAudienceEngine,
+        clone_github_sandbox,
+        format_audience_report,
+        is_github_url,
+        resolve_quality_provider,
+    )
+
+    try:
+        local_cfg = load_workee_config(
+            config_path=cfg_path,
+            cli_overrides={
+                "max_files": getattr(args, "max_files", None),
+                "max_depth": getattr(args, "max_depth", None),
+                "provider": getattr(args, "provider", None),
+                "model": getattr(args, "model", None),
+            },
+        )
+    except ConfigurationError as exc:
+        print(f"CONFIGURATION ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    if local_cfg.max_scan_files < 1 or local_cfg.max_scan_depth < 1:
+        print("ERROR: --max-files and --max-depth must be positive integers.", file=sys.stderr)
+        return 1
+
+    target = args.target
+    effective_provider = resolve_quality_provider(
+        getattr(args, "provider", None),
+        getattr(args, "api_key", None),
+    )
+    scanner = ProjectScanner(max_files=local_cfg.max_scan_files, max_depth=local_cfg.max_scan_depth)
+    qa = CodeQualityAnalyzer()
+    ga = GapAndFeatureAnalyzer()
+    ae = SimulatedAudienceEngine()
+
+    try:
+        if is_github_url(target):
+            with clone_github_sandbox(target) as (repo_dir, _owner, _repo):
+                scan_report = scanner.scan(repo_dir)
+                q_report = qa.analyze(repo_dir, scan_report, source_type="github", target_label=target, provider_name="mock", suggest_fixes=False)
+                g_report = ga.analyze(scan_report, q_report, source_type="github", target_label=target, provider_name="mock")
+                report = ae.evaluate(
+                    scan_report,
+                    g_report,
+                    source_type="github",
+                    target_label=target,
+                    provider_name=effective_provider,
+                    api_key=getattr(args, "api_key", None),
+                    model_name=getattr(args, "model", None),
+                )
+        else:
+            scan_report = scanner.scan(target)
+            q_report = qa.analyze(Path(scan_report.project_root), scan_report, source_type="local", target_label=target, provider_name="mock", suggest_fixes=False)
+            g_report = ga.analyze(scan_report, q_report, source_type="local", target_label=target, provider_name="mock")
+            report = ae.evaluate(
+                scan_report,
+                g_report,
+                source_type="local",
+                target_label=target,
+                provider_name=effective_provider,
+                api_key=getattr(args, "api_key", None),
+                model_name=getattr(args, "model", None),
+            )
+    except (
+        GitHubIngestError,
+        ProviderError,
+        ValueError,
+        FileNotFoundError,
+        NotADirectoryError,
+        PermissionError,
+        OSError,
+    ) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    print(json.dumps(report.to_dict(), indent=2) if args.json else format_audience_report(report))
+    return 0
+
+
+def handle_gaps(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
+    """Handle `workee gaps [target]` (technical gap analysis & feature discovery)."""
+    from task_factory.agent.providers import ProviderError
+    from task_factory.intelligence import (
+        CodeQualityAnalyzer,
+        GapAndFeatureAnalyzer,
+        GitHubIngestError,
+        ProjectScanner,
+        clone_github_sandbox,
+        format_gaps_report,
+        is_github_url,
+        resolve_quality_provider,
+    )
+
+    try:
+        local_cfg = load_workee_config(
+            config_path=cfg_path,
+            cli_overrides={
+                "max_files": getattr(args, "max_files", None),
+                "max_depth": getattr(args, "max_depth", None),
+                "provider": getattr(args, "provider", None),
+                "model": getattr(args, "model", None),
+            },
+        )
+    except ConfigurationError as exc:
+        print(f"CONFIGURATION ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    if local_cfg.max_scan_files < 1 or local_cfg.max_scan_depth < 1:
+        print("ERROR: --max-files and --max-depth must be positive integers.", file=sys.stderr)
+        return 1
+
+    target = args.target
+    effective_provider = resolve_quality_provider(
+        getattr(args, "provider", None),
+        getattr(args, "api_key", None),
+    )
+    scanner = ProjectScanner(max_files=local_cfg.max_scan_files, max_depth=local_cfg.max_scan_depth)
+    quality_analyzer = CodeQualityAnalyzer()
+    gaps_analyzer = GapAndFeatureAnalyzer()
+
+    try:
+        if is_github_url(target):
+            with clone_github_sandbox(target) as (repo_dir, _owner, _repo):
+                scan_report = scanner.scan(repo_dir)
+                q_report = quality_analyzer.analyze(
+                    repo_dir, scan_report, source_type="github", target_label=target, provider_name="mock", suggest_fixes=False
+                )
+                report = gaps_analyzer.analyze(
+                    scan_report,
+                    q_report,
+                    source_type="github",
+                    target_label=target,
+                    provider_name=effective_provider,
+                    api_key=getattr(args, "api_key", None),
+                    model_name=getattr(args, "model", None),
+                )
+        else:
+            scan_report = scanner.scan(target)
+            q_report = quality_analyzer.analyze(
+                Path(scan_report.project_root),
+                scan_report,
+                source_type="local",
+                target_label=target,
+                provider_name="mock",
+                suggest_fixes=False,
+            )
+            report = gaps_analyzer.analyze(
+                scan_report,
+                q_report,
+                source_type="local",
+                target_label=target,
+                provider_name=effective_provider,
+                api_key=getattr(args, "api_key", None),
+                model_name=getattr(args, "model", None),
+            )
+    except (
+        GitHubIngestError,
+        ProviderError,
+        ValueError,
+        FileNotFoundError,
+        NotADirectoryError,
+        PermissionError,
+        OSError,
+    ) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    print(json.dumps(report.to_dict(), indent=2) if args.json else format_gaps_report(report))
+    return 0

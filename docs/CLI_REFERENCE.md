@@ -10,14 +10,22 @@
 
 ## 1. Currently Working Commands
 
-### Local Project Scanning & Understanding (Read-Only, Offline)
+### Local Project Scanning, Quality & Understanding (Read-Only, Offline)
 ```bash
 workee scan [path] [--json] [--max-files N] [--max-depth N]
 workee explain [path] [--json] [--max-files N] [--max-depth N]
+workee quality [target] [--json] [--provider mock|gemini|github|copilot] [--run-tests] [--yes] [--output PATH]
+workee test-gen [path] [--output-dir DIR] [--write] [--run] [--max-targets N] [--json]
+workee gaps [target] [--provider mock|gemini|github|copilot] [--json]
+workee audience [target] [--provider mock|gemini|github|copilot] [--json]
 ```
 
 - `workee scan`: Inspects a local project directory, detects languages, manifests, dependencies, entry points, Git state, and host tool versions, and runs Python AST analysis with explicit `CONFIRMED` / `INFERRED` / `UNKNOWN` boundaries.
 - `workee explain`: Synthesizes an evidence-backed explanation of purpose, technologies, architecture, directory organization, dependencies, likely execution flow, testing structure, and uncertainties.
+- `workee quality`: Runs report-only hygiene/unusual-file detection, Python AST + JS/TS static checks, and sandbox-verified fix diffs on a local path or `https://github.com/<owner>/<repo>` URL. Optional `--provider gemini` / `copilot` / `github` adds `INFERRED` semantic findings.
+- `workee test-gen`: Generates `pytest` unit, signature-contract, and negative tests for local Python modules (preview/sandbox-only by default; `--write` writes files, `--run` executes `pytest` and reports real results).
+- `workee gaps`: Runs technical gap analysis (`CONFIRMED`) and prioritized real-world feature discovery (`INFERRED`) on a local folder or GitHub URL.
+- `workee audience`: Generates AI-simulated user personas (`[SIMULATED]`) to evaluate UX, workflows, and adoption barriers on a local folder or GitHub URL.
 
 ### Conversational Agent (Default Entrypoint)
 Running `workee` with no arguments launches the interactive conversational terminal session (`MockProvider` offline by default; `GeminiProvider` when `--provider gemini` or `WORKEE_PROVIDER=gemini` with `GEMINI_API_KEY` set).
@@ -73,9 +81,6 @@ The following commands are **not yet implemented** in `cli.py` and represent the
 
 | Planned Command | Phase | Purpose |
 |---|---|---|
-| `workee quality [path]` | Phase 2 | Run deterministic code-quality & technical-gap analysis with severity and line citations |
-| `workee test-gen [path]` | Phase 2 | Generate unit/integration/edge/negative tests and execute them locally |
-| `workee discover [path]` | Phase 2 | Generalized feature discovery & real-world recommendations for any local project |
 | `workee cto [path]` | Phase 3 | Launch conversational AI CTO pre-loaded with local repo + quality + gap context |
 | `workee audience [path]` | Phase 4 | Run AI-simulated user-persona evaluation (labeled `[SIMULATED]`) |
 | `workee package [target]` | Phase 5 | Emit a complete, reproducible task package (`instruction.md`, `solution/`, `tests/`, `environment/`, `task.toml`) |

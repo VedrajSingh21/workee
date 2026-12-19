@@ -11,6 +11,19 @@ import sys
 from pathlib import Path
 
 from task_factory.analyzers import ClickAnalyzer, serialize_analysis_result, write_analysis_result_atomic
+from task_factory.cli_handlers import (
+    handle_audience,
+    handle_chat_agent,
+    handle_config_show,
+    handle_config_validate,
+    handle_gaps,
+    handle_help,
+    handle_knowledge,
+    handle_quality,
+    handle_scan_or_explain,
+    handle_tasks,
+    handle_test_gen,
+)
 from task_factory.config import ConfigurationError, TaskFactoryConfig, load_config, validate_configuration
 from task_factory.discovery import DiscoveryEngine, serialize_discovery_report, write_discovery_report_atomic
 from task_factory.errors import TaskFactoryError
@@ -534,8 +547,8 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     chat_parser.add_argument(
         "--provider",
         default=default_provider,
-        choices=["mock", "gemini"],
-        help="Model provider to use (defaults to 'mock'; set 'gemini' with GEMINI_API_KEY)",
+        choices=["mock", "gemini", "github", "copilot"],
+        help="Model provider to use (defaults to 'mock'; 'github'/'copilot' uses GITHUB_TOKEN, 'gemini' uses GEMINI_API_KEY)",
     )
     chat_parser.add_argument(
         "--model",
@@ -569,8 +582,8 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     agent_parser.add_argument(
         "--provider",
         default=default_provider,
-        choices=["mock", "gemini"],
-        help="Model provider to use (defaults to 'mock'; set 'gemini' with GEMINI_API_KEY)",
+        choices=["mock", "gemini", "github", "copilot"],
+        help="Model provider to use (defaults to 'mock'; 'github'/'copilot' uses GITHUB_TOKEN, 'gemini' uses GEMINI_API_KEY)",
     )
     agent_parser.add_argument(
         "--model",
@@ -644,14 +657,14 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     scan_parser.add_argument(
         "--max-files",
         type=int,
-        default=5000,
-        help="Maximum number of files to scan (default: 5000)",
+        default=None,
+        help="Maximum number of files to scan (default: from .workee.toml or 5000)",
     )
     scan_parser.add_argument(
         "--max-depth",
         type=int,
-        default=12,
-        help="Maximum directory traversal depth (default: 12)",
+        default=None,
+        help="Maximum directory traversal depth (default: from .workee.toml or 12)",
     )
 
     # explain subcommand (evidence-backed project understanding)
@@ -674,15 +687,175 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     explain_parser.add_argument(
         "--max-files",
         type=int,
-        default=5000,
-        help="Maximum number of files to scan (default: 5000)",
+        default=None,
+        help="Maximum number of files to scan (default: from .workee.toml or 5000)",
     )
     explain_parser.add_argument(
         "--max-depth",
         type=int,
-        default=12,
-        help="Maximum directory traversal depth (default: 12)",
+        default=None,
+        help="Maximum directory traversal depth (default: from .workee.toml or 12)",
     )
+
+    # quality subcommand (report-only local or GitHub URL code quality analysis)
+    quality_parser = subparsers.add_parser(
+        "quality",
+        help="Run report-only code quality, hygiene, and bug analysis on a local folder or GitHub URL.",
+        description="Run report-only code quality, hygiene, and bug analysis on a local folder or GitHub URL.",
+    )
+    quality_parser.add_argument(
+        "target",
+        nargs="?",
+        default=".",
+        help="Local project directory or https://github.com/<owner>/<repo> URL (default: '.')",
+    )
+    quality_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output structured quality report as JSON",
+    )
+    quality_parser.add_argument(
+        "--provider",
+        choices=["mock", "gemini", "github", "copilot"],
+        default=None,
+        help="Optional AI review provider (auto-detects GEMINI_API_KEY or GITHUB_TOKEN; default: mock/offline)",
+    )
+    quality_parser.add_argument(
+        "--api-key",
+        default=None,
+        help="Optional Gemini API key (or set GEMINI_API_KEY)",
+    )
+    quality_parser.add_argument(
+        "--model",
+        default=None,
+        help="Optional Gemini model name",
+    )
+    quality_parser.add_argument(
+        "--run-tests",
+        action="store_true",
+        help="Opt in to executing the target repository's pytest suite",
+    )
+    quality_parser.add_argument(
+        "--yes",
+        action="store_true",
+        help="Confirm test execution on remote GitHub repositories",
+    )
+    quality_parser.add_argument(
+        "--output",
+        default=None,
+        help="Optional file path to save the quality report",
+    )
+    quality_parser.add_argument(
+        "--max-files",
+        type=int,
+        default=None,
+        help="Maximum number of files to scan (default: from .workee.toml or 5000)",
+    )
+    quality_parser.add_argument(
+        "--max-depth",
+        type=int,
+        default=None,
+        help="Maximum directory traversal depth (default: from .workee.toml or 12)",
+    )
+
+    # test-gen subcommand (automatic local pytest generation & execution)
+    testgen_parser = subparsers.add_parser(
+        "test-gen",
+        help="Generate unit, contract, and negative pytest cases for a local Python project.",
+        description="Generate unit, contract, and negative pytest cases for a local Python project.",
+    )
+    testgen_parser.add_argument(
+        "path",
+        nargs="?",
+        default=".",
+        help="Local project directory (default: '.')",
+    )
+    testgen_parser.add_argument(
+        "--output-dir",
+        default=None,
+        help="Directory to write generated tests when --write is set (default: <project>/tests/generated)",
+    )
+    testgen_parser.add_argument(
+        "--write",
+        action="store_true",
+        help="Write generated test files to disk (default: preview/sandbox only)",
+    )
+    testgen_parser.add_argument(
+        "--run",
+        action="store_true",
+        help="Execute generated tests with pytest and report actual results",
+    )
+    testgen_parser.add_argument(
+        "--max-targets",
+        type=int,
+        default=8,
+        help="Maximum number of modules to generate tests for (default: 8)",
+    )
+    testgen_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output structured test generation report as JSON",
+    )
+    testgen_parser.add_argument(
+        "--max-files",
+        type=int,
+        default=None,
+        help="Maximum number of files to scan (default: from .workee.toml or 5000)",
+    )
+    testgen_parser.add_argument(
+        "--max-depth",
+        type=int,
+        default=None,
+        help="Maximum directory traversal depth (default: from .workee.toml or 12)",
+    )
+
+    # gaps subcommand (technical gap analysis & feature discovery)
+    gaps_parser = subparsers.add_parser(
+        "gaps",
+        help="Run technical gap analysis and real-world feature discovery on a local folder or GitHub URL.",
+        description="Run technical gap analysis and real-world feature discovery on a local folder or GitHub URL.",
+    )
+    gaps_parser.add_argument(
+        "target",
+        nargs="?",
+        default=".",
+        help="Local project directory or https://github.com/<owner>/<repo> URL (default: '.')",
+    )
+    gaps_parser.add_argument(
+        "--provider",
+        choices=["mock", "gemini", "github", "copilot"],
+        default=None,
+        help="Optional AI provider (auto-detects GEMINI_API_KEY or GITHUB_TOKEN; default: mock/offline)",
+    )
+    gaps_parser.add_argument("--api-key", default=None, help="Optional API key")
+    gaps_parser.add_argument("--model", default=None, help="Optional model name")
+    gaps_parser.add_argument("--json", action="store_true", help="Output structured report as JSON")
+    gaps_parser.add_argument("--max-files", type=int, default=None, help="Max files to scan")
+    gaps_parser.add_argument("--max-depth", type=int, default=None, help="Max traversal depth")
+
+    # audience subcommand (AI-simulated user persona evaluation)
+    audience_parser = subparsers.add_parser(
+        "audience",
+        help="Run AI-simulated audience persona evaluation (labeled [SIMULATED]) on a local folder or GitHub URL.",
+        description="Run AI-simulated audience persona evaluation (labeled [SIMULATED]) on a local folder or GitHub URL.",
+    )
+    audience_parser.add_argument(
+        "target",
+        nargs="?",
+        default=".",
+        help="Local project directory or https://github.com/<owner>/<repo> URL (default: '.')",
+    )
+    audience_parser.add_argument(
+        "--provider",
+        choices=["mock", "gemini", "github", "copilot"],
+        default=None,
+        help="Optional AI provider (auto-detects GEMINI_API_KEY or GITHUB_TOKEN; default: mock/offline)",
+    )
+    audience_parser.add_argument("--api-key", default=None, help="Optional API key")
+    audience_parser.add_argument("--model", default=None, help="Optional model name")
+    audience_parser.add_argument("--json", action="store_true", help="Output structured report as JSON")
+    audience_parser.add_argument("--max-files", type=int, default=None, help="Max files to scan")
+    audience_parser.add_argument("--max-depth", type=int, default=None, help="Max traversal depth")
 
     # help subcommand
     help_parser = subparsers.add_parser(
@@ -736,111 +909,34 @@ def main(argv: list[str] | None = None) -> int:
 
     # Handle 'help' or 'help <subcommand>' explicitly
     if argv and argv[0] == "help":
-        if len(argv) == 1:
-            parser.print_help()
-            return 0
-        cmd_target = argv[1]
-        subparser_choices = None
-        for action in parser._actions:
-            if isinstance(action, argparse._SubParsersAction):
-                subparser_choices = action.choices
-                break
-        if subparser_choices and cmd_target in subparser_choices:
-            target_parser = subparser_choices[cmd_target]
-            # Handle nested help e.g. "help tasks list" or "help config show"
-            if len(argv) > 2:
-                nested_target = argv[2]
-                for subaction in target_parser._actions:
-                    if isinstance(subaction, argparse._SubParsersAction):
-                        if nested_target in subaction.choices:
-                            subaction.choices[nested_target].print_help()
-                            return 0
-            target_parser.print_help()
-            return 0
-        else:
-            avail = ", ".join(sorted(subparser_choices.keys())) if subparser_choices else "none"
-            print(f"ERROR: Unknown command '{cmd_target}'. Available commands: {avail}", file=sys.stderr)
-            return 1
+        return handle_help(argv, parser)
 
     args = parser.parse_args(argv)
 
     if args.command == "help":
         cmd_target = getattr(args, "subcommand", None)
-        if not cmd_target:
-            parser.print_help()
-            return 0
-        subparser_choices = None
-        for action in parser._actions:
-            if isinstance(action, argparse._SubParsersAction):
-                subparser_choices = action.choices
-                break
-        if subparser_choices and cmd_target in subparser_choices:
-            subparser_choices[cmd_target].print_help()
-            return 0
-        else:
-            avail = ", ".join(sorted(subparser_choices.keys())) if subparser_choices else "none"
-            print(f"ERROR: Unknown command '{cmd_target}'. Available commands: {avail}", file=sys.stderr)
-            return 1
-
-    if args.command in ("scan", "explain"):
-        from task_factory.intelligence import (
-            ProjectExplainer,
-            ProjectScanner,
-            format_explain_report,
-            format_scan_report,
-        )
-
-        if args.max_files < 1 or args.max_depth < 1:
-            print("ERROR: --max-files and --max-depth must be positive integers.", file=sys.stderr)
-            return 1
-
-        try:
-            scanner = ProjectScanner(max_files=args.max_files, max_depth=args.max_depth)
-            scan_report = scanner.scan(args.path)
-            if args.command == "scan":
-                if args.json:
-                    print(json.dumps(scan_report.to_dict(), indent=2))
-                else:
-                    print(format_scan_report(scan_report))
-            else:
-                explanation = ProjectExplainer().explain(scan_report)
-                if args.json:
-                    print(json.dumps(explanation.to_dict(), indent=2))
-                else:
-                    print(format_explain_report(explanation))
-            return 0
-        except (ValueError, FileNotFoundError, NotADirectoryError, PermissionError, OSError) as exc:
-            print(f"ERROR: {exc}", file=sys.stderr)
-            return 1
+        return handle_help(["help", cmd_target] if cmd_target else ["help"], parser)
 
     cfg_path = getattr(args, "config_path", None)
 
+    if args.command in ("scan", "explain"):
+        return handle_scan_or_explain(args, cfg_path)
+
+    if args.command == "quality":
+        return handle_quality(args, cfg_path)
+
+    if args.command == "test-gen":
+        return handle_test_gen(args, cfg_path)
+
+    if args.command == "gaps":
+        return handle_gaps(args, cfg_path)
+
+    if args.command == "audience":
+        return handle_audience(args, cfg_path)
+
     # config validate handles its own multi-error collection and formatting
     if args.command == "config" and getattr(args, "config_action", None) == "validate":
-        is_valid, errors, cfg = validate_configuration(config_path=cfg_path)
-        status_str = "VALID" if is_valid else "INVALID"
-        cfg_source = (cfg.config_source if cfg else None) or cfg_path or "Default Settings"
-
-        if args.json:
-            out = {
-                "status": status_str,
-                "config_source": cfg_source,
-                "errors": errors,
-                "config": cfg.to_dict() if cfg else None,
-            }
-            print(json.dumps(out, indent=2))
-        else:
-            print("============================================================")
-            print(f"CONFIGURATION INTEGRITY: {status_str}")
-            print("============================================================")
-            print(f"Config Source:  {cfg_source}")
-            if errors:
-                for err in errors:
-                    print(f"  - ERROR: {err}")
-            else:
-                print("  * All configured paths and approved repositories are valid.")
-            print("============================================================")
-        return 0 if is_valid else 1
+        return handle_config_validate(args, cfg_path)
 
     try:
         cfg = load_config(config_path=cfg_path)
@@ -1562,244 +1658,19 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     elif args.command == "tasks":
-        tasks_dir = Path(args.tasks_dir).resolve() if getattr(args, "tasks_dir", None) else cfg.tasks_dir.resolve()
-        if not tasks_dir.is_dir():
-            print(f"ERROR: Tasks directory not found: {tasks_dir}", file=sys.stderr)
-            return 1
-
-        engine = QualityValidationEngine(workspace_root=cfg.workspace_root, tasks_dir=tasks_dir)
-
-        if args.tasks_action == "list":
-            manifests = engine.discover_benchmark_tasks()
-            if args.json:
-                data = [m.to_dict() for m in manifests]
-                print(json.dumps(data, indent=2))
-            else:
-                print("============================================================")
-                print(f"BENCHMARK TASKS ({len(manifests)} discovered)")
-                print("============================================================")
-                for m in manifests:
-                    print(f"  * {m.task_id}")
-                    print(f"      Name:         {m.task_name}")
-                    print(f"      Schema:       {m.schema_version}")
-                    print(f"      Base Commit:  {m.base_commit[:16]}...")
-                    print(f"      Tests:        {m.test_count} ({m.test_hash[:12]}...)")
-                    print(f"      Package Hash: {m.package_hash[:16]}...")
-                print("============================================================")
-            return 0
-
-        elif args.tasks_action == "info":
-            target = args.task_name
-            manifests = engine.discover_benchmark_tasks(task_filter=target)
-            if not manifests:
-                print(f"ERROR: Benchmark task not found: {target}", file=sys.stderr)
-                return 1
-
-            m = manifests[0]
-            if args.json:
-                print(json.dumps(m.to_dict(), indent=2))
-            else:
-                print("============================================================")
-                print(f"TASK DETAILS: {m.task_id}")
-                print("============================================================")
-                print(f"Name:                   {m.task_name}")
-                print(f"Directory:              {m.task_dir}")
-                print(f"Schema Version:         {m.schema_version}")
-                print(f"Base Pinned Commit:     {m.base_commit}")
-                print(f"Instruction Word Count: {m.instruction_word_count}")
-                print(f"Test Count:             {m.test_count}")
-                print(f"Per-File Test Breakdown:")
-                for fname, cnt in m.per_file_test_counts.items():
-                    print(f"  - {fname}: {cnt}")
-                print(f"Composite Test Hash:    {m.test_hash}")
-                print(f"Patch Hash:             {m.patch_hash}")
-                print(f"Package Hash:           {m.package_hash}")
-                print("============================================================")
-            return 0
+        return handle_tasks(args, cfg, sys.modules[__name__])
 
     elif args.command == "config":
         if args.config_action == "show":
-            if args.json:
-                print(json.dumps(cfg.to_dict(), indent=2))
-            else:
-                print("============================================================")
-                print("TASK FACTORY CONFIGURATION")
-                print("============================================================")
-                print(f"Config Source:      {cfg.config_source or 'Default Settings'}")
-                print(f"Workspace Root:     {cfg.workspace_root}")
-                print(f"Tasks Directory:    {cfg.tasks_dir}")
-                print(f"Intake Directory:   {cfg.intake_dir}")
-                print(f"Default Repository: {cfg.default_repo}")
-                print(f"Python Executable:  {cfg.python_bin}")
-                print(f"Timeout Seconds:    {cfg.timeout_seconds}s")
-                print("Pinned Commits:")
-                for r_id, sha in cfg.pinned_commits.items():
-                    print(f"  - {r_id}: {sha}")
-                print("============================================================")
-            return 0
-        elif args.config_action == "validate":
-            is_valid, errors, resolved_cfg = validate_configuration(config_path=cfg_path)
-            status_str = "VALID" if is_valid else "INVALID"
-            cfg_source = (resolved_cfg.config_source if resolved_cfg else None) or cfg_path or "Default Settings"
-
-            if args.json:
-                print(json.dumps({
-                    "status": status_str,
-                    "config_source": cfg_source,
-                    "errors": errors,
-                    "config": resolved_cfg.to_dict() if resolved_cfg else None,
-                }, indent=2))
-            else:
-                print("============================================================")
-                print(f"CONFIGURATION INTEGRITY: {status_str}")
-                print("============================================================")
-                print(f"Config Source:  {cfg_source}")
-                if errors:
-                    for err in errors:
-                        print(f"  - ERROR: {err}")
-                else:
-                    print("  * All configured paths and approved repositories are valid.")
-                print("============================================================")
-            return 0 if is_valid else 1
+            return handle_config_show(args, cfg)
+        if args.config_action == "validate":
+            return handle_config_validate(args, cfg_path)
 
     elif args.command == "knowledge":
-        from task_factory.agent import (
-            ContextRetriever,
-            KnowledgeLayer,
-            get_knowledge_base,
-            get_or_build_repository_index,
-            is_repository_index_stale,
-        )
-
-        store_path = (cfg.workspace_root / "knowledge" / "knowledge_store.json").resolve()
-        kb = get_knowledge_base(store_path=store_path)
-        idx = get_or_build_repository_index(workspace_root=cfg.workspace_root)
-        kb.sync_repository_index(idx)
-
-        def _parse_layer(val: str | None) -> KnowledgeLayer | None:
-            if not val:
-                return None
-            return KnowledgeLayer(val.strip().lower())
-
-        try:
-            if args.knowledge_action == "stats":
-                stats = kb.get_stats()
-                if args.json:
-                    print(json.dumps(stats, indent=2))
-                else:
-                    print("============================================================")
-                    print("REPOMIND KNOWLEDGE BASE STATISTICS")
-                    print("============================================================")
-                    print(f"Total Records:   {stats['total_records']}")
-                    print(f"Store Path:      {stats['store_path']}")
-                    print(f"Stale Records:   {stats['stale_records_count']}")
-                    print("By Layer:")
-                    for layer_name, count in sorted(stats["by_layer"].items()):
-                        print(f"  - {layer_name}: {count}")
-                    print("Packs:")
-                    for p in stats["packs"]:
-                        print(f"  * {p['pack_id']} v{p['version']} ({p['layer']}): {p['records']} records")
-                    print("============================================================")
-                return 0
-
-            elif args.knowledge_action == "list":
-                layer_enum = _parse_layer(getattr(args, "layer", None))
-                records = kb.all_entries(layer=layer_enum)
-                if args.json:
-                    print(json.dumps([r.to_dict() for r in records], indent=2))
-                else:
-                    print(f"KNOWLEDGE RECORDS ({len(records)}):")
-                    for r in records:
-                        print(f"  * [{r.layer.value}] {r.key}: {r.title} (v{r.version})")
-                return 0
-
-            elif args.knowledge_action == "search":
-                layer_enum = _parse_layer(getattr(args, "layer", None))
-                retriever = ContextRetriever(knowledge_base=kb)
-                res = retriever.retrieve(query=args.query, layer_filter=layer_enum)
-                entries = res.diagnostics.selected_entries[: args.limit]
-                if args.json:
-                    print(json.dumps({
-                        "entries": [e.to_dict() for e in entries],
-                        "diagnostics": res.diagnostics.to_dict(),
-                    }, indent=2))
-                else:
-                    print(f"SEARCH RESULTS ({len(entries)}, confidence={res.diagnostics.retrieval_confidence}):")
-                    for e in entries:
-                        print(f"  * [{e.layer}] {e.key} (score={e.score}): {e.title} [{e.source}]")
-                return 0
-
-            elif args.knowledge_action == "inspect":
-                rec = kb.get_entry(args.key)
-                if rec is None:
-                    print(f"ERROR: Knowledge record not found: {args.key}", file=sys.stderr)
-                    return 1
-                if args.json:
-                    print(json.dumps(rec.to_dict(), indent=2))
-                else:
-                    print(f"KEY:      {rec.key}")
-                    print(f"LAYER:    {rec.layer.value}")
-                    print(f"TITLE:    {rec.title}")
-                    print(f"SOURCE:   {rec.source}")
-                    print(f"VERSION:  {rec.version}")
-                    print(f"SUMMARY:  {rec.summary}")
-                    print(f"DETAILS:\n{rec.details}")
-                return 0
-
-            elif args.knowledge_action == "rebuild-index":
-                rebuilt = get_or_build_repository_index(
-                    workspace_root=cfg.workspace_root,
-                    force_refresh=True,
-                )
-                synced_count = kb.sync_repository_index(rebuilt)
-                out_data = {
-                    "repository": rebuilt.repo_name,
-                    "branch": rebuilt.active_branch,
-                    "head_commit": rebuilt.head_commit,
-                    "modules_indexed": len(rebuilt.modules),
-                    "test_files": len(rebuilt.test_files),
-                    "repository_records_synced": synced_count,
-                    "fingerprint": rebuilt.fingerprint,
-                }
-                if args.json:
-                    print(json.dumps(out_data, indent=2))
-                else:
-                    print(f"Rebuilt repository index for '{rebuilt.repo_name}': {len(rebuilt.modules)} modules, {len(rebuilt.test_files)} test files, {synced_count} KB records synced.")
-                return 0
-
-            elif args.knowledge_action == "check-stale":
-                stale_recs = kb.check_stale_records()
-                ws_stale = is_repository_index_stale(idx)
-                out_data = {
-                    "workspace_index_stale": ws_stale,
-                    "stale_records_count": len(stale_recs),
-                    "stale_keys": [r.key for r in stale_recs],
-                }
-                if args.json:
-                    print(json.dumps(out_data, indent=2))
-                else:
-                    print(f"Workspace index stale: {ws_stale}; Stale KB records: {len(stale_recs)}")
-                return 0
-
-            elif args.knowledge_action == "export":
-                layer_enum = _parse_layer(getattr(args, "layer", None))
-                out_path = kb.export_json(Path(args.output_path).resolve(), layer=layer_enum)
-                print(f"Exported knowledge base to {out_path}")
-                return 0
-        except ValueError as exc:
-            print(f"ERROR: {exc}", file=sys.stderr)
-            return 1
+        return handle_knowledge(args, cfg)
 
     elif args.command in ("chat", "agent"):
-        from task_factory.agent import run_agent_repl
-        provider = "mock" if getattr(args, "mock_agent", False) else args.provider
-        return run_agent_repl(
-            provider_name=provider,
-            api_key=args.api_key,
-            model_name=getattr(args, "model", None),
-            config=cfg,
-            single_prompt=args.prompt,
-        )
+        return handle_chat_agent(args, cfg)
 
     return 0
 

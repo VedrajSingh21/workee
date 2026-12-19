@@ -57,11 +57,12 @@ def test_interactive_repl_builtins(monkeypatch, capsys):
     captured = capsys.readouterr()
 
     assert exit_code == 0
-    assert "Welcome to RepoMind!" in captured.out
-    assert "RepoMind Interactive Conversational Session Help:" in captured.out
-    assert "RepoMind Session Status:" in captured.out
-    assert "Available RepoMind Factory Actions:" in captured.out
-    assert "Exiting RepoMind session. Goodbye!" in captured.out
+    assert "Workee - A Coding Task Factory" in captured.out
+    assert "Welcome to Workee!" in captured.out
+    assert "Workee Interactive Conversational Session Help:" in captured.out
+    assert "Workee Session Status:" in captured.out
+    assert "Workee — Available Actions:" in captured.out
+    assert "Workee: Exiting session. Goodbye!" in captured.out
 
 
 def test_interactive_repl_default_mock_without_api_key(monkeypatch, capsys):
@@ -74,7 +75,7 @@ def test_interactive_repl_default_mock_without_api_key(monkeypatch, capsys):
     captured = capsys.readouterr()
 
     assert exit_code == 0
-    assert "MockProvider" in captured.out or "RepoMind" in captured.out
+    assert "MockProvider" in captured.out or "Workee" in captured.out
     assert "Agent Provider Error" not in captured.err
 
 

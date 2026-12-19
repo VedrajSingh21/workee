@@ -9,6 +9,8 @@ import base64
 import json
 import os
 import time
+import urllib.error
+import urllib.request
 import weakref
 from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass, field
@@ -358,7 +360,7 @@ class MockProvider(BaseLanguageModelProvider):
                     tool_calls=[],
                 )
 
-            if action_name == "get_progress":
+            if action_name in ("get_progress", "quality_check", "scan_project", "explain_project", "generate_local_tests", "gap_and_feature_analysis", "simulate_audience"):
                 return ProviderResponse(content=summary_text, tool_calls=[])
 
             if action_name == "review_workspace":
@@ -511,6 +513,56 @@ class MockProvider(BaseLanguageModelProvider):
                 f"Active repository context: '{repo_id}'. Ask 'How do I analyze a repository?' or type 'help' to learn more."
             )
             return ProviderResponse(content=overview_reply, tool_calls=[])
+
+        raw_user_msg = ""
+        for msg in reversed(messages):
+            if msg.role == "user" and msg.content:
+                raw_user_msg = msg.content.strip()
+                break
+
+        gh_match = re.search(r"https://github\.com/[^\s<>\"')]+", raw_user_msg, flags=re.IGNORECASE)
+        if gh_match:
+            gh_url = gh_match.group(0).rstrip(".,;:!?")
+            return ProviderResponse(
+                content=None,
+                tool_calls=[ToolCall(call_id="mock_quality_gh", action_name="quality_check", arguments={"target": gh_url})],
+            )
+
+        if last_msg in ("scan", "scan .", "scan project", "scan this project"):
+            return ProviderResponse(
+                content=None,
+                tool_calls=[ToolCall(call_id="mock_scan", action_name="scan_project", arguments={"target": "."})],
+            )
+
+        if last_msg in ("explain", "explain .", "explain project", "explain this project"):
+            return ProviderResponse(
+                content=None,
+                tool_calls=[ToolCall(call_id="mock_explain", action_name="explain_project", arguments={"target": "."})],
+            )
+
+        if last_msg in ("quality", "quality .", "check code quality", "check quality"):
+            return ProviderResponse(
+                content=None,
+                tool_calls=[ToolCall(call_id="mock_quality", action_name="quality_check", arguments={"target": "."})],
+            )
+
+        if last_msg in ("test-gen", "generate tests for this project", "generate local tests"):
+            return ProviderResponse(
+                content=None,
+                tool_calls=[ToolCall(call_id="mock_testgen", action_name="generate_local_tests", arguments={"target": ".", "run_tests": True})],
+            )
+
+        if last_msg in ("gaps", "gaps .", "gap analysis", "technical gaps", "recommend features"):
+            return ProviderResponse(
+                content=None,
+                tool_calls=[ToolCall(call_id="mock_gaps", action_name="gap_and_feature_analysis", arguments={"target": "."})],
+            )
+
+        if last_msg in ("audience", "audience .", "simulate audience", "simulate users"):
+            return ProviderResponse(
+                content=None,
+                tool_calls=[ToolCall(call_id="mock_audience", action_name="simulate_audience", arguments={"target": "."})],
+            )
 
         # 3. Help / Available Commands
         is_help_or_commands = (
@@ -1673,6 +1725,144 @@ class GeminiProvider(BaseLanguageModelProvider):
             ) from None
 
 
+class GitHubModelsProvider(BaseLanguageModelProvider):
+    """
+    Official GitHub Models REST API provider (OpenAI-compatible endpoint).
+
+    Authenticates via `GITHUB_TOKEN` (with `models:read` scope) or explicit `api_key`.
+    Uses Python's standard library `urllib.request` with strict token redaction.
+    """
+
+    DEFAULT_ENDPOINT = "https://models.github.ai/inference/chat/completions"
+    DEFAULT_MODEL = "openai/gpt-4o-mini"
+
+    def __init__(
+        self,
+        api_key: Optional[str] = None,
+        model_name: Optional[str] = None,
+        endpoint_url: Optional[str] = None,
+        timeout_seconds: float = 60.0,
+    ) -> None:
+        token = (api_key or os.environ.get("GITHUB_TOKEN") or "").strip()
+        if not token:
+            raise ProviderError(
+                "GitHub Models / Copilot provider requires GITHUB_TOKEN (with models:read scope) or --api-key."
+            )
+        self._token = token
+        self.model_name = (model_name or os.environ.get("WORKEE_GITHUB_MODEL") or self.DEFAULT_MODEL).strip()
+        self.endpoint_url = (endpoint_url or os.environ.get("WORKEE_GITHUB_MODELS_URL") or self.DEFAULT_ENDPOINT).strip()
+        self.timeout_seconds = timeout_seconds
+
+    def _redact(self, text: str) -> str:
+        return text.replace(self._token, "[REDACTED]") if self._token else text
+
+    def generate_chat_response(
+        self,
+        messages: List[ChatMessage],
+        tools: Optional[List[ToolDefinition]] = None,
+        system_prompt: Optional[str] = None,
+        temperature: float = 0.0,
+    ) -> ProviderResponse:
+        oai_messages: List[Dict[str, Any]] = []
+        if system_prompt:
+            oai_messages.append({"role": "system", "content": system_prompt})
+
+        for msg in messages:
+            if msg.role == "tool":
+                oai_messages.append({
+                    "role": "tool",
+                    "tool_call_id": msg.tool_call_id or "call_0",
+                    "content": msg.content or "",
+                })
+            elif msg.role == "assistant" and msg.tool_calls:
+                oai_messages.append({
+                    "role": "assistant",
+                    "content": msg.content,
+                    "tool_calls": [
+                        {
+                            "id": tc.call_id,
+                            "type": "function",
+                            "function": {
+                                "name": tc.action_name,
+                                "arguments": json.dumps(tc.arguments),
+                            },
+                        }
+                        for tc in msg.tool_calls
+                    ],
+                })
+            else:
+                oai_messages.append({"role": msg.role, "content": msg.content or ""})
+
+        payload: Dict[str, Any] = {
+            "model": self.model_name,
+            "messages": oai_messages,
+            "temperature": temperature,
+        }
+        if tools:
+            payload["tools"] = [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": t.name,
+                        "description": t.description,
+                        "parameters": t.parameters_schema,
+                    },
+                }
+                for t in tools
+            ]
+
+        req = urllib.request.Request(
+            self.endpoint_url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {self._token}",
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")[:300]
+            raise ProviderError(
+                f"GitHub Models API HTTP {exc.code}: {self._redact(detail)}"
+            ) from exc
+        except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+            raise ProviderError(
+                f"GitHub Models API request failed: {self._redact(str(exc))}"
+            ) from exc
+
+        choices = body.get("choices") or []
+        if not choices:
+            raise ProviderError("GitHub Models API returned no choices.")
+        message = choices[0].get("message") or {}
+        content = message.get("content")
+
+        parsed_calls: List[ToolCall] = []
+        for idx, tc in enumerate(message.get("tool_calls") or []):
+            fn = tc.get("function") or {}
+            raw_args = fn.get("arguments") or "{}"
+            try:
+                args_dict = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+            except (json.JSONDecodeError, TypeError):
+                args_dict = {}
+            parsed_calls.append(
+                ToolCall(
+                    call_id=str(tc.get("id") or f"gh_call_{idx}"),
+                    action_name=str(fn.get("name") or ""),
+                    arguments=args_dict,
+                )
+            )
+
+        return ProviderResponse(
+            content=content,
+            tool_calls=parsed_calls,
+            usage=body.get("usage") or {},
+        )
+
+
 def get_provider(
     provider_name: str = "gemini",
     api_key: Optional[str] = None,
@@ -1684,6 +1874,8 @@ def get_provider(
     p_name = provider_name.lower().strip()
     if p_name in ("gemini", "google"):
         return GeminiProvider(api_key=api_key, model_name=model_name, api_version=api_version)
+    elif p_name in ("github", "github-models", "copilot"):
+        return GitHubModelsProvider(api_key=api_key, model_name=model_name)
     elif p_name in ("mock", "test"):
         return MockProvider(scripted_responses=mock_responses)
     else:
