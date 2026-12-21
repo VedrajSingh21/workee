@@ -232,8 +232,13 @@ class AgenticFixEngine:
                 verified=False,
             )
 
-        # Apply edit
+        # Apply edit and invalidate any existing .pyc for the modified module
         target_file.write_text(updated_text, encoding="utf-8")
+        if target_file.suffix.lower() == ".py":
+            pycache_dir = target_file.parent / "__pycache__"
+            if pycache_dir.is_dir():
+                for pyc in pycache_dir.glob(f"{target_file.stem}.*.pyc"):
+                    pyc.unlink(missing_ok=True)
 
         # Verify: Python AST check + pytest if tests exist
         if target_file.suffix.lower() == ".py":
