@@ -16,11 +16,15 @@ from task_factory.cli_handlers import (
     handle_chat_agent,
     handle_config_show,
     handle_config_validate,
+    handle_cto,
+    handle_fix,
     handle_gaps,
     handle_help,
     handle_knowledge,
+    handle_package,
     handle_quality,
     handle_scan_or_explain,
+    handle_setup,
     handle_tasks,
     handle_test_gen,
 )
@@ -857,6 +861,105 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     audience_parser.add_argument("--max-files", type=int, default=None, help="Max files to scan")
     audience_parser.add_argument("--max-depth", type=int, default=None, help="Max traversal depth")
 
+    # cto subcommand (interactive AI CTO pre-loaded with project context)
+    cto_parser = subparsers.add_parser(
+        "cto",
+        help="Start an interactive AI CTO session pre-loaded with analysis of a local folder or GitHub URL.",
+        description="Start an interactive AI CTO session pre-loaded with analysis of a local folder or GitHub URL.",
+    )
+    cto_parser.add_argument(
+        "target",
+        nargs="?",
+        default=".",
+        help="Local project directory or https://github.com/<owner>/<repo> URL (default: '.')",
+    )
+    cto_parser.add_argument(
+        "--provider",
+        choices=["mock", "gemini", "github", "copilot"],
+        default=None,
+        help="AI provider for CTO chat (auto-detects GEMINI_API_KEY or GITHUB_TOKEN; default: mock)",
+    )
+    cto_parser.add_argument("--api-key", default=None, help="Optional API key")
+    cto_parser.add_argument("--model", default=None, help="Optional model name")
+    cto_parser.add_argument("--max-files", type=int, default=None, help="Max files to scan")
+    cto_parser.add_argument("--max-depth", type=int, default=None, help="Max traversal depth")
+
+    # package subcommand (Phase 5: reproducible development task packages)
+    package_parser = subparsers.add_parser(
+        "package",
+        help="Emit a complete, reproducible development task package for a local folder or GitHub URL.",
+        description="Emit a complete, reproducible development task package for a local folder or GitHub URL.",
+    )
+    package_parser.add_argument(
+        "target",
+        nargs="?",
+        default=".",
+        help="Local project directory or https://github.com/<owner>/<repo> URL (default: '.')",
+    )
+    package_parser.add_argument(
+        "--output-dir",
+        default=None,
+        help="Directory where the task package folder will be created (default: ./workee_packages)",
+    )
+    package_parser.add_argument(
+        "--finding-index",
+        type=int,
+        default=0,
+        help="0-based index of the prioritized finding/gap to package (default: 0)",
+    )
+    package_parser.add_argument(
+        "--provider",
+        choices=["mock", "gemini", "github", "copilot"],
+        default=None,
+        help="Optional AI provider (auto-detects GITHUB_TOKEN or GEMINI_API_KEY; default: mock)",
+    )
+    package_parser.add_argument("--api-key", default=None, help="Optional API key")
+    package_parser.add_argument("--model", default=None, help="Optional model name")
+    package_parser.add_argument("--json", action="store_true", help="Output structured package result as JSON")
+    package_parser.add_argument("--max-files", type=int, default=None, help="Max files to scan")
+    package_parser.add_argument("--max-depth", type=int, default=None, help="Max traversal depth")
+
+    # setup subcommand (one-time AI CTO credential setup)
+    setup_parser = subparsers.add_parser(
+        "setup",
+        help="Configure Workee AI CTO credentials once for all sessions.",
+        description="Configure Workee AI CTO credentials once for all sessions.",
+    )
+    setup_parser.add_argument("--token", default=None, help="Access token to save securely")
+    setup_parser.add_argument(
+        "--backend",
+        choices=["copilot", "github", "gemini"],
+        default="copilot",
+        help="Token type (auto-detected for Gemini 'AIza...' keys; default: copilot)",
+    )
+    setup_parser.add_argument("--clear", action="store_true", help="Remove saved credentials")
+
+    # fix subcommand (Phase 6: permission-gated Plan -> Edit -> Test -> Verify loop)
+    fix_parser = subparsers.add_parser(
+        "fix",
+        help="Propose, confirm, apply, and verify a surgical fix on a local project.",
+        description="Propose, confirm, apply, and verify a surgical fix on a local project.",
+    )
+    fix_parser.add_argument(
+        "target",
+        nargs="?",
+        default=".",
+        help="Local project directory to fix (default: '.')",
+    )
+    fix_parser.add_argument("--issue", default=None, help="Optional keyword to select a specific finding")
+    fix_parser.add_argument("--yes", action="store_true", help="Approve applying the synthesized fix without interactive prompt")
+    fix_parser.add_argument(
+        "--provider",
+        choices=["mock", "gemini", "github", "copilot"],
+        default=None,
+        help="Optional AI provider",
+    )
+    fix_parser.add_argument("--api-key", default=None, help="Optional API key")
+    fix_parser.add_argument("--model", default=None, help="Optional model name")
+    fix_parser.add_argument("--json", action="store_true", help="Output structured fix report as JSON")
+    fix_parser.add_argument("--max-files", type=int, default=None, help="Max files to scan")
+    fix_parser.add_argument("--max-depth", type=int, default=None, help="Max traversal depth")
+
     # help subcommand
     help_parser = subparsers.add_parser(
         "help",
@@ -893,12 +996,18 @@ def main(argv: list[str] | None = None) -> int:
             cfg = load_config()
         except Exception:
             cfg = None
-        default_provider = (
-        os.environ.get("WORKEE_PROVIDER")
-        or os.environ.get("REPOMIND_PROVIDER")
-        or "mock"
-    ).strip().lower() or "mock"
-        default_model = os.environ.get("GEMINI_MODEL") or "gemini-2.5-flash"
+        from task_factory.intelligence import resolve_quality_provider
+        env_provider = (
+            os.environ.get("WORKEE_PROVIDER")
+            or os.environ.get("REPOMIND_PROVIDER")
+            or ""
+        ).strip().lower()
+        default_provider = env_provider or resolve_quality_provider(None, None)
+        default_model = (
+            os.environ.get("WORKEE_GITHUB_MODEL")
+            or os.environ.get("GEMINI_MODEL")
+            or ("openai/gpt-4o-mini" if default_provider == "github" else "gemini-2.5-flash")
+        )
         return run_agent_repl(
             provider_name=default_provider,
             model_name=default_model,
@@ -933,6 +1042,18 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "audience":
         return handle_audience(args, cfg_path)
+
+    if args.command == "cto":
+        return handle_cto(args, cfg_path)
+
+    if args.command == "package":
+        return handle_package(args, cfg_path)
+
+    if args.command == "setup":
+        return handle_setup(args, cfg_path)
+
+    if args.command == "fix":
+        return handle_fix(args, cfg_path)
 
     # config validate handles its own multi-error collection and formatting
     if args.command == "config" and getattr(args, "config_action", None) == "validate":

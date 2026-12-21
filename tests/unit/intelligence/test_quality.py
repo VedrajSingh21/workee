@@ -148,6 +148,8 @@ def test_quality_high_complexity_detection(tmp_path: Path):
 
 
 def test_quality_cli_local_github_and_safety_gates(tmp_path: Path, capsys, monkeypatch):
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     (tmp_path / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n", encoding="utf-8")
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests" / "test_app.py").write_text(
@@ -217,6 +219,8 @@ def test_quality_optional_gemini_review_mocked(tmp_path: Path, monkeypatch):
 
 
 def test_agent_chat_analyzes_dropped_github_url(monkeypatch):
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     from task_factory.agent.agent import AgentSession
     from task_factory.agent.actions import ActionRegistry
     from task_factory.agent.providers import MockProvider
@@ -261,7 +265,9 @@ def test_quality_lockfiles_not_flagged_and_js_ts_checks(tmp_path: Path):
     assert any(p.verification_status == "VERIFIED_FIX" and p.file_path == "app.js" for p in report.recommended_patches)
 
 
-def test_quality_sandbox_patch_verifier_and_markdown_export(tmp_path: Path, capsys):
+def test_quality_sandbox_patch_verifier_and_markdown_export(tmp_path: Path, capsys, monkeypatch):
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     target_py = tmp_path / "sample.py"
     original_src = (
         "import unused_mod\n\n"
@@ -291,6 +297,7 @@ def test_quality_llm_reviewer_multi_language_and_patch_synthesis(tmp_path: Path,
     from task_factory.intelligence import resolve_quality_provider
 
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     assert resolve_quality_provider(None) == "mock"
     assert resolve_quality_provider("gemini") == "gemini"
     monkeypatch.setenv("GEMINI_API_KEY", "test-key-123")

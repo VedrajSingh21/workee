@@ -564,6 +564,82 @@ class MockProvider(BaseLanguageModelProvider):
                 tool_calls=[ToolCall(call_id="mock_audience", action_name="simulate_audience", arguments={"target": "."})],
             )
 
+        # Follow-up CTO Q&A on cached active_target_context (e.g. from dropped GitHub URL or `workee cto`)
+        sess = getattr(self, "session_state", None) or {}
+        target_label = sess.get("active_target_label")
+        target_ctx = sess.get("active_target_context") or {}
+        if target_label and target_ctx:
+            if any(k in last_msg for k in ("fix first", "biggest weakness", "biggest bug", "priority", "top issue", "what should i fix")):
+                q_data = target_ctx.get("quality_check", {})
+                findings = q_data.get("findings") or []
+                g_data = target_ctx.get("gap_and_feature_analysis", {})
+                gaps = g_data.get("technical_gaps") or []
+                lines = [f"CTO Priority Guidance for '{target_label}':"]
+                if findings:
+                    lines.append("  Top Code Quality Findings:")
+                    for f in findings[:4]:
+                        lines.append(f"    * [{f.get('severity')}] {f.get('file_path')}:{f.get('line_start')} — {f.get('title')} (Fix: {f.get('recommended_action')})")
+                if gaps:
+                    lines.append("  Top Technical Gaps:")
+                    for g in gaps[:3]:
+                        lines.append(f"    * [{g.get('severity')}] {g.get('title')} -> {g.get('recommended_action')}")
+                if not findings and not gaps:
+                    lines.append("  No critical findings or gaps were flagged in the cached scan.")
+                return ProviderResponse(content="\n".join(lines), tool_calls=[])
+
+            if any(k in last_msg for k in ("explain", "architecture", "purpose", "what does it do")):
+                if "explain_project" in target_ctx:
+                    ex = target_ctx["explain_project"]
+                    purpose = (ex.get("purpose") or {}).get("statement", "Unknown")
+                    arch = (ex.get("architecture_overview") or {}).get("statement", "Unknown")
+                    techs = ex.get("primary_technologies") or []
+                    return ProviderResponse(
+                        content=(
+                            f"CTO Architecture Summary for '{target_label}':\n"
+                            f"  - Purpose: {purpose}\n"
+                            f"  - Architecture: {arch}\n"
+                            f"  - Stack: {', '.join(techs[:5])}"
+                        ),
+                        tool_calls=[],
+                    )
+                if "quality_check" in target_ctx:
+                    q_data = target_ctx["quality_check"]
+                    counts = q_data.get("summary_counts", {})
+                    findings = q_data.get("findings") or []
+                    files = sorted({f.get("file_path") for f in findings if f.get("file_path")})
+                    return ProviderResponse(
+                        content=(
+                            f"CTO Architecture & Audit Summary for '{target_label}':\n"
+                            f"  - Source: {q_data.get('source_type', 'unknown')} | "
+                            f"Findings: CRITICAL={counts.get('CRITICAL', 0)}, HIGH={counts.get('HIGH', 0)}, "
+                            f"MEDIUM={counts.get('MEDIUM', 0)}, LOW={counts.get('LOW', 0)}\n"
+                            f"  - Highlighted files: {', '.join(files[:5]) or 'None flagged'}"
+                        ),
+                        tool_calls=[],
+                    )
+
+            if any(k in last_msg for k in ("gap", "feature", "recommend", "add next")):
+                if "gap_and_feature_analysis" in target_ctx:
+                    g_data = target_ctx["gap_and_feature_analysis"]
+                    lines = [f"CTO Gaps & Feature Roadmap for '{target_label}':"]
+                    for g in (g_data.get("technical_gaps") or [])[:4]:
+                        lines.append(f"  - Gap [{g.get('severity')}]: {g.get('title')}")
+                    for feat in (g_data.get("feature_recommendations") or [])[:4]:
+                        lines.append(f"  - Feature [Score {feat.get('priority_score')}]: {feat.get('title')} — {feat.get('rationale')}")
+                    return ProviderResponse(content="\n".join(lines), tool_calls=[])
+                if "quality_check" in target_ctx:
+                    q_data = target_ctx["quality_check"]
+                    lines = [f"CTO Gaps & Next Steps for '{target_label}' (from cached audit):"]
+                    for f in (q_data.get("findings") or [])[:4]:
+                        lines.append(f"  - [{f.get('severity')}] {f.get('title')} ({f.get('file_path')})")
+                    return ProviderResponse(content="\n".join(lines), tool_calls=[])
+
+            if any(k in last_msg for k in ("audience", "simulate user", "ux")) and "simulate_audience" not in target_ctx:
+                return ProviderResponse(
+                    content=None,
+                    tool_calls=[ToolCall(call_id="mock_audience_active", action_name="simulate_audience", arguments={"target": target_label})],
+                )
+
         # 3. Help / Available Commands
         is_help_or_commands = (
             last_msg in ("help", "commands")
@@ -1759,15 +1835,19 @@ class GitHubModelsProvider(BaseLanguageModelProvider):
     def generate_chat_response(
         self,
         messages: List[ChatMessage],
-        tools: Optional[List[ToolDefinition]] = None,
-        system_prompt: Optional[str] = None,
+        available_tools: Optional[List[ToolDefinition]] = None,
         temperature: float = 0.0,
+        system_prompt: Optional[str] = None,
+        tools: Optional[List[ToolDefinition]] = None,
     ) -> ProviderResponse:
+        effective_tools = available_tools if available_tools is not None else tools
         oai_messages: List[Dict[str, Any]] = []
         if system_prompt:
             oai_messages.append({"role": "system", "content": system_prompt})
 
         for msg in messages:
+            if msg.role == "system" and system_prompt:
+                continue
             if msg.role == "tool":
                 oai_messages.append({
                     "role": "tool",
@@ -1798,7 +1878,7 @@ class GitHubModelsProvider(BaseLanguageModelProvider):
             "messages": oai_messages,
             "temperature": temperature,
         }
-        if tools:
+        if effective_tools:
             payload["tools"] = [
                 {
                     "type": "function",
@@ -1808,7 +1888,7 @@ class GitHubModelsProvider(BaseLanguageModelProvider):
                         "parameters": t.parameters_schema,
                     },
                 }
-                for t in tools
+                for t in effective_tools
             ]
 
         req = urllib.request.Request(

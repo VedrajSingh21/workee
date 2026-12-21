@@ -18,6 +18,8 @@ workee quality [target] [--json] [--provider mock|gemini|github|copilot] [--run-
 workee test-gen [path] [--output-dir DIR] [--write] [--run] [--max-targets N] [--json]
 workee gaps [target] [--provider mock|gemini|github|copilot] [--json]
 workee audience [target] [--provider mock|gemini|github|copilot] [--json]
+workee cto [target] [--provider mock|gemini|github|copilot] [--model MODEL]
+workee package [target] [--output-dir DIR] [--finding-index N] [--provider mock|gemini|github|copilot] [--json]
 ```
 
 - `workee scan`: Inspects a local project directory, detects languages, manifests, dependencies, entry points, Git state, and host tool versions, and runs Python AST analysis with explicit `CONFIRMED` / `INFERRED` / `UNKNOWN` boundaries.
@@ -26,6 +28,8 @@ workee audience [target] [--provider mock|gemini|github|copilot] [--json]
 - `workee test-gen`: Generates `pytest` unit, signature-contract, and negative tests for local Python modules (preview/sandbox-only by default; `--write` writes files, `--run` executes `pytest` and reports real results).
 - `workee gaps`: Runs technical gap analysis (`CONFIRMED`) and prioritized real-world feature discovery (`INFERRED`) on a local folder or GitHub URL.
 - `workee audience`: Generates AI-simulated user personas (`[SIMULATED]`) to evaluate UX, workflows, and adoption barriers on a local folder or GitHub URL.
+- `workee cto`: Pre-scans a local folder or GitHub URL once, prints an executive `[CTO Brief]`, and launches an interactive AI CTO session with cached project, quality, and gap context for follow-up Q&A.
+- `workee package`: Emits a complete, reproducible development task package (`instruction.md`, `task.toml`, `solution/`, `tests/`, `environment/`, `provenance.json`) from prioritized quality findings or technical gaps without modifying the target repo.
 
 ### Conversational Agent (Default Entrypoint)
 Running `workee` with no arguments launches the interactive conversational terminal session (`MockProvider` offline by default; `GeminiProvider` when `--provider gemini` or `WORKEE_PROVIDER=gemini` with `GEMINI_API_KEY` set).
@@ -73,14 +77,6 @@ workee tasks list
 workee tasks info <task_id>
 ```
 
----
+## 2. Legacy & Future Extensions
 
-## 2. Planned Local-First Developer Intelligence Commands (Roadmap)
-
-The following commands are **not yet implemented** in `cli.py` and represent the target developer experience across Phases 1–5 of [ROADMAP.md](file:///c:/Users/vedra/OneDrive/Documents/My%20Projects/Workee/ROADMAP.md):
-
-| Planned Command | Phase | Purpose |
-|---|---|---|
-| `workee cto [path]` | Phase 3 | Launch conversational AI CTO pre-loaded with local repo + quality + gap context |
-| `workee audience [path]` | Phase 4 | Run AI-simulated user-persona evaluation (labeled `[SIMULATED]`) |
-| `workee package [target]` | Phase 5 | Emit a complete, reproducible task package (`instruction.md`, `solution/`, `tests/`, `environment/`, `task.toml`) |
+All nine primary developer-intelligence capabilities (`scan`, `explain`, `quality`, `test-gen`, `gaps`, `audience`, `cto`, `package`, and `chat`) are now implemented in `cli.py`.

@@ -311,6 +311,43 @@ class ActionRegistry:
                     },
                 },
             ),
+            ToolDefinition(
+                name="read_project_file",
+                description="Read a bounded line range from a source file inside the permitted workspace (never reads secrets).",
+                parameters_schema={
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string", "description": "Relative or workspace-confined file path"},
+                        "start_line": {"type": "integer", "description": "1-indexed start line (default: 1)"},
+                        "end_line": {"type": "integer", "description": "1-indexed end line (default: 150)"},
+                    },
+                    "required": ["path"],
+                },
+            ),
+            ToolDefinition(
+                name="apply_edit",
+                description="Apply a surgical text replacement to a file inside the permitted workspace (requires [y/N] confirmation).",
+                parameters_schema={
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string", "description": "Relative or workspace-confined file path"},
+                        "target": {"type": "string", "description": "Exact existing snippet to replace"},
+                        "replacement": {"type": "string", "description": "Replacement code snippet"},
+                    },
+                    "required": ["path", "target", "replacement"],
+                },
+            ),
+            ToolDefinition(
+                name="run_project_tests",
+                description="Run pytest inside the permitted workspace (shell=False, bounded timeout) and return real pass/fail output.",
+                parameters_schema={
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string", "description": "Project root path (default: '.')"},
+                        "test_target": {"type": "string", "description": "Optional specific test file/node relative to project root"},
+                    },
+                },
+            ),
         ]
 
     def _validation_report_targets(self, args: Dict[str, Any]) -> tuple[Path, Path]:
@@ -336,6 +373,7 @@ class ActionRegistry:
             "generate_specs",
             "generate_solutions",
             "generate_tests",
+            "apply_edit",
         ):
             return True
         if action_name == "generate_local_tests":
@@ -1176,4 +1214,136 @@ class ActionRegistry:
             success=True,
             summary=format_audience_report(report),
             data=report.to_dict(),
+        )
+
+    @staticmethod
+    def _is_sensitive_file(file_path: Path) -> bool:
+        name = file_path.name.lower()
+        parts = {p.lower() for p in file_path.parts}
+        if ".git" in parts:
+            return True
+        if name == ".env" or name.startswith(".env."):
+            return True
+        return file_path.suffix.lower() in {".pem", ".key", ".p12", ".pfx", ".jks"}
+
+    def _action_read_project_file(self, args: Dict[str, Any]) -> ActionResult:
+        raw_path = str(args.get("path") or "").strip()
+        if not raw_path:
+            raise ActionExecutionError("read_project_file requires a non-empty 'path'.")
+        target_path = self._resolve_permitted_workspace_path(raw_path)
+        if not target_path.is_file():
+            raise ActionExecutionError(f"File not found: {raw_path}")
+        if self._is_sensitive_file(target_path):
+            raise ActionExecutionError("Refusing to read sensitive credential/key/git file.")
+
+        start = max(1, int(args.get("start_line") or 1))
+        end = max(start, min(start + 199, int(args.get("end_line") or (start + 149))))
+        lines = target_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        total = len(lines)
+        snippet = [
+            f"{idx}: {lines[idx - 1]}"
+            for idx in range(start, min(end, total) + 1)
+        ]
+        return ActionResult(
+            action_name="read_project_file",
+            success=True,
+            summary=f"Read {raw_path} lines {start}-{min(end, total)} of {total}.",
+            data={
+                "path": str(target_path),
+                "start_line": start,
+                "end_line": min(end, total),
+                "total_lines": total,
+                "content": "\n".join(snippet),
+            },
+        )
+
+    def _action_apply_edit(self, args: Dict[str, Any]) -> ActionResult:
+        import difflib
+
+        raw_path = str(args.get("path") or "").strip()
+        target_text = args.get("target")
+        replacement_text = args.get("replacement")
+        if not raw_path or not isinstance(target_text, str) or not target_text:
+            raise ActionExecutionError("apply_edit requires 'path' and non-empty 'target'.")
+        if not isinstance(replacement_text, str):
+            raise ActionExecutionError("apply_edit requires string 'replacement'.")
+
+        target_path = self._resolve_permitted_workspace_path(raw_path)
+        if not target_path.is_file():
+            raise ActionExecutionError(f"File not found: {raw_path}")
+        if self._is_sensitive_file(target_path):
+            raise ActionExecutionError("Refusing to modify sensitive credential/key/git file.")
+
+        original = target_path.read_text(encoding="utf-8")
+        occurrences = original.count(target_text)
+        if occurrences == 0:
+            raise ActionExecutionError(f"Target snippet not found in '{raw_path}'.")
+        if occurrences > 1:
+            raise ActionExecutionError(
+                f"Target snippet matched {occurrences} times in '{raw_path}'; provide more context."
+            )
+
+        updated = original.replace(target_text, replacement_text, 1)
+        diff = "".join(
+            difflib.unified_diff(
+                original.splitlines(keepends=True),
+                updated.splitlines(keepends=True),
+                fromfile=f"a/{raw_path}",
+                tofile=f"b/{raw_path}",
+            )
+        )
+        target_path.write_text(updated, encoding="utf-8")
+        return ActionResult(
+            action_name="apply_edit",
+            success=True,
+            summary=f"Applied surgical edit to '{raw_path}'.",
+            data={"path": str(target_path), "diff": diff},
+        )
+
+    def _action_run_project_tests(self, args: Dict[str, Any]) -> ActionResult:
+        import subprocess
+        import sys
+
+        raw_path = str(args.get("path") or ".").strip()
+        project_root = self._resolve_permitted_workspace_path(raw_path)
+        if not project_root.is_dir():
+            raise ActionExecutionError(f"Directory not found: {raw_path}")
+
+        cmd = [sys.executable, "-m", "pytest", "-q"]
+        test_target = str(args.get("test_target") or "").strip()
+        if test_target:
+            resolved_test = self._resolve_permitted_workspace_path(
+                str((project_root / test_target) if not Path(test_target).is_absolute() else test_target)
+            )
+            cmd.append(str(resolved_test))
+
+        try:
+            proc = subprocess.run(
+                cmd,
+                cwd=str(project_root),
+                capture_output=True,
+                text=True,
+                timeout=60,
+                shell=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise ActionExecutionError("pytest timed out after 60s.") from exc
+
+        combined = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
+        bounded_output = combined[-3000:]
+        passed = proc.returncode == 0
+        return ActionResult(
+            action_name="run_project_tests",
+            success=passed,
+            summary=(
+                f"Tests passed (exit 0) in {project_root}."
+                if passed
+                else f"Tests failed (exit {proc.returncode}) in {project_root}."
+            ),
+            data={
+                "returncode": proc.returncode,
+                "output": bounded_output,
+                "project_root": str(project_root),
+            },
+            error=None if passed else f"pytest exited with code {proc.returncode}",
         )

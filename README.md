@@ -56,7 +56,8 @@ Workee is evolving from its original **Coding Task Factory** foundation (`src/ta
 - **Automatic Test Case Generation (`workee test-gen [path]`):** Generates `pytest` unit, signature-contract, and negative test cases for local Python modules (`--write` to save, `--run` to execute in an isolated sandbox or locally and report real pass/fail counts).
 - **Technical Gap Analysis & Feature Discovery (`workee gaps [target]`):** Identifies missing tests, CI, manifests, docs, and security/error-handling gaps (`CONFIRMED`) and recommends prioritized real-world features (`INFERRED`).
 - **AI-Simulated Audience (`workee audience [target]`):** Generates target user personas to evaluate UX, confusing workflows, and adoption barriers (always labeled `[SIMULATED]`, distinct from real user research).
-- **Conversational Terminal Agent (`workee`, `workee chat`, `workee agent`):** Offline deterministic `MockProvider` by default; optional `GeminiProvider` (`--provider gemini` with `GEMINI_API_KEY`). Enforces workspace path confinement, secret redaction, prompt-injection sanitization, `[y/N]` confirmation for mutations, and zero unrestricted shell execution.
+- **Conversational AI CTO (`workee cto [target]`, `workee`, `workee chat`):** `workee cto [target]` pre-scans a local folder or GitHub URL once, prints an executive CTO Brief, and opens an interactive CTO chat with cached project/quality/gap context (auto-detects `GITHUB_TOKEN` for Copilot/GitHub Models or `GEMINI_API_KEY`; falls back to offline `MockProvider`). Enforces workspace path confinement, secret redaction, prompt-injection sanitization, `[y/N]` confirmation for mutations, and zero unrestricted shell execution.
+- **Reproducible Task Packages (`workee package [target]`):** Emits a complete, reproducible development task package (`instruction.md`, `task.toml`, `solution/`, `tests/`, `environment/`, `provenance.json`) from prioritized quality findings or technical gaps without modifying the target repository.
 - **Local Workspace & Python AST Indexing (`agent/repo_intelligence.py`, `analyzers/python_ast.py`):** Scans any local Git/Python workspace, parses `.py` ASTs without code execution, extracts symbols/signatures/docstrings, and surfaces initial improvement findings.
 - **Layered Knowledge & Hybrid Retrieval (`agent/knowledge*.py`, `agent/retrieval.py`):** 6-layer persistent knowledge store with epistemic status tracking (`CONFIRMED`, `INFERRED`, `UNKNOWN`).
 - **Python Diff-Scoped Mutation & Failure Taxonomy (`validation/mutation.py`, `validation/taxonomy.py`):** AST mutation engine and 4-way pytest failure classifier.
@@ -97,6 +98,13 @@ workee gaps .
 
 # Run AI-simulated audience evaluation (labeled [SIMULATED])
 workee audience .
+
+# Generate a complete, reproducible task package from top findings/gaps
+workee package .
+
+# Launch Conversational AI CTO pre-loaded with a local repo or GitHub URL
+workee cto .
+workee cto https://github.com/pallets/click
 
 # Launch Conversational AI CTO (offline mock provider)
 workee

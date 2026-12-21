@@ -38,10 +38,14 @@ def resolve_quality_provider(
     if explicit_provider:
         norm = explicit_provider.strip().lower()
         return "github" if norm == "copilot" else norm
-    if api_key or os.environ.get("GEMINI_API_KEY", "").strip():
+    from .credentials import hydrate_env_from_saved_credentials
+    hydrate_env_from_saved_credentials()
+    if api_key:
         return "gemini"
     if os.environ.get("GITHUB_TOKEN", "").strip():
         return "github"
+    if os.environ.get("GEMINI_API_KEY", "").strip():
+        return "gemini"
     return "mock"
 
 

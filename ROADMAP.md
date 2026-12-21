@@ -54,6 +54,8 @@
 
 ## Phase 3: Conversational Experience (AI CTO, Context & Permissions)
 
+**Status:** Completed — Implemented `workee cto [target]` (`handle_cto`), `AgentSession` active-target session memory (`active_target_label`, `active_target_context`, `[Active Target Context]` injection into system instruction), and CTO follow-up routing in `MockProvider`.
+
 **Objective:** Elevate the existing terminal agent into a cohesive Conversational AI CTO with rich project context, clean tool routing, and strict permission controls.
 
 - **Existing Reusable Components:**
@@ -93,6 +95,8 @@
 ---
 
 ## Phase 5: Development Automation (Reproducible Task Packages)
+
+**Status:** Completed — Implemented `TaskPackageBuilder` (`src/task_factory/intelligence/packager.py`) and `workee package [target]` emitting `instruction.md`, `task.toml`, `solution/`, `tests/`, `environment/`, and `provenance.json`.
 
 **Objective:** Generate complete, reproducible development task packages for any recommended improvement or fix—suitable for real-world engineering workflows as well as benchmark evaluation.
 

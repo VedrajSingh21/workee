@@ -692,3 +692,332 @@ def handle_gaps(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
 
     print(json.dumps(report.to_dict(), indent=2) if args.json else format_gaps_report(report))
     return 0
+
+
+def handle_cto(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
+    """Handle `workee cto [target]` (pre-load project context and start interactive CTO chat)."""
+    from task_factory.agent import run_agent_repl
+    from task_factory.agent.providers import ProviderError
+    from task_factory.intelligence import (
+        CodeQualityAnalyzer,
+        GapAndFeatureAnalyzer,
+        GitHubIngestError,
+        ProjectExplainer,
+        ProjectScanner,
+        clone_github_sandbox,
+        is_github_url,
+        resolve_quality_provider,
+    )
+
+    try:
+        local_cfg = load_workee_config(
+            config_path=cfg_path,
+            cli_overrides={
+                "max_files": getattr(args, "max_files", None),
+                "max_depth": getattr(args, "max_depth", None),
+                "provider": getattr(args, "provider", None),
+                "model": getattr(args, "model", None),
+            },
+        )
+    except ConfigurationError as exc:
+        print(f"CONFIGURATION ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    if local_cfg.max_scan_files < 1 or local_cfg.max_scan_depth < 1:
+        print("ERROR: --max-files and --max-depth must be positive integers.", file=sys.stderr)
+        return 1
+
+    target = getattr(args, "target", ".") or "."
+    effective_provider = resolve_quality_provider(
+        getattr(args, "provider", None),
+        getattr(args, "api_key", None),
+    )
+    scanner = ProjectScanner(max_files=local_cfg.max_scan_files, max_depth=local_cfg.max_scan_depth)
+    explainer = ProjectExplainer()
+    quality_analyzer = CodeQualityAnalyzer()
+    gaps_analyzer = GapAndFeatureAnalyzer()
+
+    try:
+        if is_github_url(target):
+            with clone_github_sandbox(target) as (repo_dir, _owner, _repo):
+                scan_report = scanner.scan(repo_dir)
+                explain_report = explainer.explain(scan_report)
+                quality_report = quality_analyzer.analyze(
+                    repo_dir,
+                    scan_report,
+                    source_type="github",
+                    target_label=target,
+                    provider_name=effective_provider,
+                    api_key=getattr(args, "api_key", None),
+                    model_name=getattr(args, "model", None),
+                    suggest_fixes=False,
+                )
+                gaps_report = gaps_analyzer.analyze(
+                    scan_report,
+                    quality_report,
+                    source_type="github",
+                    target_label=target,
+                    provider_name=effective_provider,
+                    api_key=getattr(args, "api_key", None),
+                    model_name=getattr(args, "model", None),
+                )
+        else:
+            scan_report = scanner.scan(target)
+            explain_report = explainer.explain(scan_report)
+            quality_report = quality_analyzer.analyze(
+                Path(scan_report.project_root),
+                scan_report,
+                source_type="local",
+                target_label=target,
+                provider_name=effective_provider,
+                api_key=getattr(args, "api_key", None),
+                model_name=getattr(args, "model", None),
+                suggest_fixes=False,
+            )
+            gaps_report = gaps_analyzer.analyze(
+                scan_report,
+                quality_report,
+                source_type="local",
+                target_label=target,
+                provider_name=effective_provider,
+                api_key=getattr(args, "api_key", None),
+                model_name=getattr(args, "model", None),
+            )
+    except (
+        GitHubIngestError,
+        ProviderError,
+        ValueError,
+        FileNotFoundError,
+        NotADirectoryError,
+        PermissionError,
+        OSError,
+    ) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    initial_target_context = {
+        "scan_project": scan_report.to_dict(),
+        "explain_project": explain_report.to_dict(),
+        "quality_check": quality_report.to_dict(),
+        "gap_and_feature_analysis": gaps_report.to_dict(),
+    }
+
+    langs = ", ".join(
+        f"{lang.language} ({lang.file_count})" for lang in scan_report.technologies.languages[:4]
+    ) or "None detected"
+    frameworks = ", ".join(
+        fw.name for fw in scan_report.technologies.frameworks_and_libraries[:5]
+    ) or "None detected"
+    counts = quality_report.summary_counts
+    brief_lines = [
+        f"[CTO Brief] {target}",
+        f"Stack: {langs} | Frameworks: {frameworks}",
+        f"Summary: {explain_report.purpose.statement}",
+        (
+            f"Quality: {len(quality_report.findings)} finding(s) "
+            f"(CRITICAL={counts.get('CRITICAL', 0)}, HIGH={counts.get('HIGH', 0)}, "
+            f"MEDIUM={counts.get('MEDIUM', 0)}, LOW={counts.get('LOW', 0)})"
+        ),
+    ]
+    if quality_report.findings:
+        top_f = quality_report.findings[0]
+        brief_lines.append(f"Top Finding: [{top_f.severity}] {top_f.title} ({top_f.file_path})")
+    if getattr(gaps_report, "technical_gaps", None):
+        top_g = gaps_report.technical_gaps[0]
+        brief_lines.append(f"Top Gap: [{top_g.severity}] {top_g.title}")
+    brief_lines.append(
+        "Ask me anything: 'what should I fix first?', 'explain its architecture', "
+        "'what are its gaps?', 'simulate users', or 'exit'."
+    )
+    intro_brief = "\n".join(brief_lines)
+
+    try:
+        cfg = load_config(config_path=cfg_path)
+    except Exception:
+        cfg = None
+
+    return run_agent_repl(
+        provider_name=effective_provider,
+        api_key=getattr(args, "api_key", None),
+        model_name=getattr(args, "model", None) or getattr(local_cfg, "model", None),
+        config=cfg,
+        initial_target_label=target,
+        initial_target_context=initial_target_context,
+        intro_brief=intro_brief,
+    )
+
+
+def handle_package(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
+    """Handle `workee package [target]` (emit a reproducible development task package)."""
+    from task_factory.agent.providers import ProviderError
+    from task_factory.intelligence import (
+        GitHubIngestError,
+        TaskPackageBuilder,
+        format_package_report,
+        resolve_quality_provider,
+    )
+
+    try:
+        local_cfg = load_workee_config(
+            config_path=cfg_path,
+            cli_overrides={
+                "max_files": getattr(args, "max_files", None),
+                "max_depth": getattr(args, "max_depth", None),
+                "provider": getattr(args, "provider", None),
+                "model": getattr(args, "model", None),
+            },
+        )
+    except ConfigurationError as exc:
+        print(f"CONFIGURATION ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    if local_cfg.max_scan_files < 1 or local_cfg.max_scan_depth < 1:
+        print("ERROR: --max-files and --max-depth must be positive integers.", file=sys.stderr)
+        return 1
+
+    effective_provider = resolve_quality_provider(
+        getattr(args, "provider", None),
+        getattr(args, "api_key", None),
+    )
+    builder = TaskPackageBuilder()
+    try:
+        result = builder.build(
+            args.target,
+            output_dir=getattr(args, "output_dir", None),
+            finding_index=getattr(args, "finding_index", 0),
+            provider_name=effective_provider,
+            api_key=getattr(args, "api_key", None),
+            model_name=getattr(args, "model", None),
+            max_files=local_cfg.max_scan_files,
+            max_depth=local_cfg.max_scan_depth,
+        )
+    except (
+        GitHubIngestError,
+        ProviderError,
+        ValueError,
+        FileNotFoundError,
+        NotADirectoryError,
+        PermissionError,
+        OSError,
+    ) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    print(json.dumps(result.to_dict(), indent=2) if args.json else format_package_report(result))
+    return 0
+
+
+def handle_setup(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
+    """Handle `workee setup` (one-time credential setup for Workee AI CTO)."""
+    import getpass
+    from task_factory.intelligence.credentials import (
+        clear_saved_credentials,
+        get_credentials_path,
+        save_credentials,
+    )
+
+    if getattr(args, "clear", False):
+        removed = clear_saved_credentials()
+        print(
+            "Cleared saved Workee credentials."
+            if removed
+            else "No saved Workee credentials found."
+        )
+        return 0
+
+    token = (getattr(args, "token", None) or "").strip()
+    backend = (getattr(args, "backend", None) or "copilot").strip().lower()
+
+    if not token:
+        print("Workee AI CTO Setup (one-time configuration)")
+        print("Paste your access token (input is hidden):")
+        try:
+            if sys.stdin.isatty():
+                token = getpass.getpass("Token: ").strip()
+            else:
+                token = sys.stdin.readline().strip()
+        except (KeyboardInterrupt, EOFError):
+            print("\nSetup cancelled.")
+            return 1
+
+    if not token:
+        print("ERROR: No token provided.", file=sys.stderr)
+        return 1
+
+    if backend == "gemini" or token.startswith("AIza"):
+        path = save_credentials(gemini_api_key=token)
+    else:
+        path = save_credentials(github_token=token)
+
+    print(f"Workee AI CTO is now configured and ready (saved to {path}).")
+    return 0
+
+
+def handle_fix(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
+    """Handle `workee fix [path]` (permission-gated Plan -> Edit -> Test -> Verify loop)."""
+    from task_factory.agent.providers import ProviderError
+    from task_factory.intelligence import (
+        AgenticFixEngine,
+        format_fix_report,
+        resolve_quality_provider,
+    )
+
+    try:
+        local_cfg = load_workee_config(
+            config_path=cfg_path,
+            cli_overrides={
+                "max_files": getattr(args, "max_files", None),
+                "max_depth": getattr(args, "max_depth", None),
+                "provider": getattr(args, "provider", None),
+                "model": getattr(args, "model", None),
+            },
+        )
+    except ConfigurationError as exc:
+        print(f"CONFIGURATION ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    if local_cfg.max_scan_files < 1 or local_cfg.max_scan_depth < 1:
+        print("ERROR: --max-files and --max-depth must be positive integers.", file=sys.stderr)
+        return 1
+
+    effective_provider = resolve_quality_provider(
+        getattr(args, "provider", None),
+        getattr(args, "api_key", None),
+    )
+
+    def _confirm(prompt: str) -> bool:
+        if getattr(args, "json", False) or not sys.stdin.isatty():
+            return False
+        sys.stdout.write(prompt)
+        sys.stdout.flush()
+        try:
+            return sys.stdin.readline().strip().lower() in ("y", "yes")
+        except (KeyboardInterrupt, EOFError):
+            return False
+
+    engine = AgenticFixEngine()
+    try:
+        report = engine.fix(
+            args.target,
+            issue=getattr(args, "issue", None),
+            auto_approve=bool(getattr(args, "yes", False)),
+            confirm_fn=_confirm,
+            provider_name=effective_provider,
+            api_key=getattr(args, "api_key", None),
+            model_name=getattr(args, "model", None),
+            max_files=local_cfg.max_scan_files,
+            max_depth=local_cfg.max_scan_depth,
+        )
+    except (
+        ProviderError,
+        ValueError,
+        FileNotFoundError,
+        NotADirectoryError,
+        PermissionError,
+        OSError,
+    ) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    print(json.dumps(report.to_dict(), indent=2) if args.json else format_fix_report(report))
+    return 0 if report.status in ("APPLIED_AND_VERIFIED", "NO_FIXABLE_FINDINGS", "DECLINED") else 1

@@ -57,8 +57,19 @@ from .test_gen import (
     TestRunResult,
     format_test_gen_report,
 )
+from .packager import (
+    TaskPackageBuilder,
+    TaskPackageResult,
+    format_package_report,
+)
+from .fixer import (
+    AgenticFixEngine,
+    FixSessionReport,
+    format_fix_report,
+)
 
 __all__ = [
+    "AgenticFixEngine",
     "BaseLanguageAnalyzer",
     "CodeQualityAnalyzer",
     "CodeQualityReport",
@@ -69,6 +80,7 @@ __all__ = [
     "FeatureRecommendation",
     "FilesystemScanResult",
     "FilesystemScanner",
+    "FixSessionReport",
     "GapAndFeatureAnalyzer",
     "GapAndFeatureReport",
     "GeneratedTestFile",
@@ -90,6 +102,8 @@ __all__ = [
     "SimulatedAudienceReport",
     "SimulatedPersonaFeedback",
     "SuggestedPatch",
+    "TaskPackageBuilder",
+    "TaskPackageResult",
     "TechDetector",
     "TechnicalGap",
     "TestExecutionSummary",
@@ -99,7 +113,9 @@ __all__ = [
     "clone_github_sandbox",
     "format_audience_report",
     "format_explain_report",
+    "format_fix_report",
     "format_gaps_report",
+    "format_package_report",
     "format_quality_markdown",
     "format_quality_report",
     "format_scan_report",
