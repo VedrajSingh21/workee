@@ -5,7 +5,13 @@ Provides safe, read-only local project scanning, technology/version detection,
 extensible AST analysis, and evidence-backed project explanation.
 """
 
-from .analyzers import BaseLanguageAnalyzer, PythonLanguageAnalyzer, get_language_analyzer
+from .analyzers import (
+    BaseLanguageAnalyzer,
+    JSTSLanguageAnalyzer,
+    PythonLanguageAnalyzer,
+    get_language_analyzer,
+)
+from .js_ast import JSASTParser, JSModuleInventory
 from .audience import (
     SIMULATION_DISCLAIMER,
     SimulatedAudienceEngine,
@@ -86,6 +92,9 @@ __all__ = [
     "GeneratedTestFile",
     "GitHubIngestError",
     "GitSummary",
+    "JSASTParser",
+    "JSModuleInventory",
+    "JSTSLanguageAnalyzer",
     "LLMCodeQualityReviewer",
     "LanguageStats",
     "LocalTestGenerator",

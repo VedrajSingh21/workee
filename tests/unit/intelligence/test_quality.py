@@ -51,13 +51,14 @@ def test_clone_github_sandbox_strips_hooks_and_cleans_up(monkeypatch):
     captured = {}
 
     def _fake_clone(cmd, **kwargs):
-        dest = Path(cmd[-1])
-        hooks = dest / ".git" / "hooks"
-        hooks.mkdir(parents=True)
-        (hooks / "post-checkout").write_text("#!/bin/sh\necho pwn\n", encoding="utf-8")
-        (dest / "app.py").write_text("x = 1\n", encoding="utf-8")
-        captured["cmd"] = cmd
-        captured["env"] = kwargs["env"]
+        if len(cmd) >= 2 and cmd[0] == "git" and cmd[1] == "clone":
+            dest = Path(cmd[-1])
+            hooks = dest / ".git" / "hooks"
+            hooks.mkdir(parents=True)
+            (hooks / "post-checkout").write_text("#!/bin/sh\necho pwn\n", encoding="utf-8")
+            (dest / "app.py").write_text("x = 1\n", encoding="utf-8")
+            captured["cmd"] = cmd
+            captured["env"] = kwargs["env"]
         return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr("task_factory.intelligence.github_ingest.shutil.which", lambda _: "git")
@@ -177,9 +178,10 @@ def test_quality_cli_local_github_and_safety_gates(tmp_path: Path, capsys, monke
 
     # Mocked GitHub clone end-to-end
     def _fake_clone(cmd, **kwargs):
-        dest = Path(cmd[-1])
-        dest.mkdir(parents=True, exist_ok=True)
-        (dest / "main.py").write_text("eval('1')\n", encoding="utf-8")
+        if len(cmd) >= 2 and cmd[0] == "git" and cmd[1] == "clone":
+            dest = Path(cmd[-1])
+            dest.mkdir(parents=True, exist_ok=True)
+            (dest / "main.py").write_text("eval('1')\n", encoding="utf-8")
         return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr("task_factory.intelligence.github_ingest.shutil.which", lambda _: "git")
@@ -226,9 +228,10 @@ def test_agent_chat_analyzes_dropped_github_url(monkeypatch):
     from task_factory.agent.providers import MockProvider
 
     def _fake_clone(cmd, **kwargs):
-        dest = Path(cmd[-1])
-        dest.mkdir(parents=True, exist_ok=True)
-        (dest / "app.py").write_text("eval('1')\n", encoding="utf-8")
+        if len(cmd) >= 2 and cmd[0] == "git" and cmd[1] == "clone":
+            dest = Path(cmd[-1])
+            dest.mkdir(parents=True, exist_ok=True)
+            (dest / "app.py").write_text("eval('1')\n", encoding="utf-8")
         return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr("task_factory.intelligence.github_ingest.shutil.which", lambda _: "git")

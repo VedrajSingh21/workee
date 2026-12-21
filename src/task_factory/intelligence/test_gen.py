@@ -24,6 +24,7 @@ from task_factory.analyzers.models import FunctionSymbol, ModuleInventory
 from task_factory.analyzers.python_ast import PythonASTParser
 
 from .analyzers import _rel_path_to_module_name
+from .js_ast import JSASTParser, JSModuleInventory
 from .models import ProjectScanReport
 
 _PYTEST_SUMMARY_RE = re.compile(r"(\d+)\s+(passed|failed|error|errors|skipped)")
@@ -215,6 +216,69 @@ def _synthesize_module_tests(inv: ModuleInventory, mod_name: str) -> Optional[Ge
     )
 
 
+def _synthesize_js_module_tests(inv: JSModuleInventory) -> Optional[GeneratedTestFile]:
+    """Generate a node:test-compatible test file for exported JS/TS symbols."""
+    exported_funcs = [f for f in inv.functions if f.is_exported]
+    exported_classes = [c for c in inv.classes if c.is_exported]
+    if not exported_funcs and not exported_classes:
+        return None
+
+    is_ts = inv.language == "TypeScript"
+    ext = ".test.ts" if is_ts else ".test.mjs"
+    stem = re.sub(r"[^A-Za-z0-9_]+", "_", Path(inv.file_path).stem).strip("_") or "module"
+    import_target = "./" + inv.file_path.replace("\\", "/")
+
+    lines = [
+        f"// Auto-generated test suite for {inv.file_path} ({inv.language})",
+        "import test from 'node:test';",
+        "import assert from 'node:assert/strict';",
+        f"import * as targetMod from {import_target!r};",
+        "",
+    ]
+
+    test_count = 0
+    for fn in exported_funcs[:8]:
+        test_count += 1
+        lines.extend([
+            f"test('{fn.name} is exported and callable', () => {{",
+            f"  assert.equal(typeof targetMod.{fn.name}, 'function');",
+            "});",
+            "",
+        ])
+        if fn.parameters:
+            test_count += 1
+            null_args = ", ".join("undefined" for _ in fn.parameters)
+            lines.extend([
+                f"test('{fn.name} handles undefined/edge inputs without unexpected crash', () => {{",
+                "  try {",
+                f"    targetMod.{fn.name}({null_args});",
+                "  } catch (err) {",
+                "    assert.ok(err instanceof Error);",
+                "  }",
+                "});",
+                "",
+            ])
+
+    for cls in exported_classes[:5]:
+        test_count += 1
+        lines.extend([
+            f"test('{cls.name} class contract', () => {{",
+            f"  assert.equal(typeof targetMod.{cls.name}, 'function');",
+            "});",
+            "",
+        ])
+
+    return GeneratedTestFile(
+        target_module=inv.module_name,
+        target_source_path=inv.file_path,
+        test_file_name=f"test_generated_{stem}{ext}",
+        test_count=test_count,
+        functions_covered=[f.name for f in exported_funcs[:8]],
+        classes_covered=[c.name for c in exported_classes[:5]],
+        content="\n".join(lines).rstrip() + "\n",
+    )
+
+
 def _parse_pytest_counts(output: str) -> Dict[str, int]:
     counts = {"passed": 0, "failed": 0, "errors": 0, "skipped": 0}
     for num_str, label in _PYTEST_SUMMARY_RE.findall(output.lower()):
@@ -242,6 +306,7 @@ class LocalTestGenerator:
         max_targets: int = 8,
     ) -> TestGenerationReport:
         parser = PythonASTParser()
+        js_parser = JSASTParser()
         warnings: List[str] = []
         generated: List[GeneratedTestFile] = []
 
@@ -249,8 +314,10 @@ class LocalTestGenerator:
         candidate_modules = [
             m for m in scan_report.modules
             if m.parsing_status == "SUCCESS"
-            and not any(part in {"tests", "test"} for part in Path(m.rel_path).parts)
+            and m.language in {"Python", "JavaScript", "TypeScript"}
+            and not any(part in {"tests", "test", "__tests__"} for part in Path(m.rel_path).parts)
             and not Path(m.rel_path).name.startswith("test_")
+            and not Path(m.rel_path).name.endswith((".test.js", ".spec.js", ".test.ts", ".spec.ts"))
             and Path(m.rel_path).name != "__init__.py"
             and not m.has_main_guard
         ]
@@ -267,16 +334,27 @@ class LocalTestGenerator:
             if len(generated) >= max_targets:
                 break
             fpath = root / mod.rel_path
-            mod_name = _rel_path_to_module_name(mod.rel_path)
-            inv = parser.parse_file(fpath, mod.rel_path, mod_name)
-            if inv.parsing_status != "SUCCESS":
-                continue
-            gen_file = _synthesize_module_tests(inv, mod_name)
+            if mod.language == "Python":
+                mod_name = _rel_path_to_module_name(mod.rel_path)
+                inv = parser.parse_file(fpath, mod.rel_path, mod_name)
+                if inv.parsing_status != "SUCCESS":
+                    continue
+                gen_file = _synthesize_module_tests(inv, mod_name)
+            else:
+                js_inv = js_parser.parse_file(fpath, mod.rel_path, mod.module_name, mod.language)
+                if js_inv.parsing_status != "SUCCESS":
+                    continue
+                gen_file = _synthesize_js_module_tests(js_inv)
             if gen_file is not None:
                 generated.append(gen_file)
 
         if not generated:
-            warnings.append("No eligible public Python modules found for test generation.")
+            has_js_ts = any(m.language in {"JavaScript", "TypeScript"} for m in scan_report.modules)
+            warnings.append(
+                "No eligible public Python/JS/TS modules found for test generation."
+                if has_js_ts
+                else "No eligible public Python modules found for test generation."
+            )
 
         resolved_out_dir: Optional[Path] = None
         if write_files and generated:
@@ -308,7 +386,13 @@ class LocalTestGenerator:
         generated: List[GeneratedTestFile],
         written_dir: Optional[Path],
     ) -> TestRunResult:
-        if not generated:
+        py_generated = [gf for gf in generated if gf.test_file_name.endswith(".py")]
+        if not py_generated:
+            if generated:
+                return TestRunResult(
+                    status="SKIPPED",
+                    summary="Generated JS/TS test files require Node/Vitest/Jest to execute.",
+                )
             return TestRunResult(status="SKIPPED", summary="No generated test files to execute.")
 
         with tempfile.TemporaryDirectory(prefix="workee_testgen_") as tmp_dir:
@@ -317,7 +401,7 @@ class LocalTestGenerator:
             else:
                 run_dir = (Path(tmp_dir) / "generated_tests").resolve()
                 run_dir.mkdir(parents=True, exist_ok=True)
-                for gf in generated:
+                for gf in py_generated:
                     (run_dir / gf.test_file_name).write_text(gf.content, encoding="utf-8")
 
             env = dict(os.environ)

@@ -67,7 +67,7 @@ Workee is evolving from its original **Coding Task Factory** foundation (`src/ta
 - **Implemented & Verified (Offline + Unit Tested):** `workee scan`, `workee explain`, `workee quality` (static Python AST, JS/TS checks, hygiene/unusual files, sandbox GitHub clone), `workee test-gen`, `workee gaps`, `workee audience` (`[SIMULATED]`), `workee cto`, `workee package`, `workee setup`, `workee fix` (permission-gated + rollback), `workee knowledge`, and `workee config`.
 - **Implemented / Requires Live Token for Full LLM Reasoning:** `GitHubModelsProvider` (`GITHUB_TOKEN` with `models:read`) and `GeminiProvider` (`GEMINI_API_KEY`). Unit tests verify request/response handling with mocks; live API calls require your own token.
 - **Legacy Benchmark Pipeline (Operational for `pallets/click` + Harbor 0.25.x):** `intake`, `analyze`, `discover`, `generate-*`, `validate` (G0–G6), `certify-g4`, `tasks`.
-- **Unsupported / Deferred:** Full AST symbol-graph parsing for non-Python languages (JS/TS has static hygiene/pattern checks; other languages are detected by file extension/manifest only), and non-Python `test-gen`.
+- **Unsupported / Deferred:** Full AST symbol-graph parsing for languages other than Python, JavaScript, and TypeScript (Go/Rust/Java/etc. are detected by file extension and manifest only).
 
 ---
 
