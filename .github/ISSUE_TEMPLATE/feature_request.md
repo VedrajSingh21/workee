@@ -1,26 +1,25 @@
 ---
 name: Feature Request
-about: Suggest a new capability, repository adapter, or verification gate
+about: Suggest a new capability, language analyzer, quality rule, or CLI improvement
 title: "[FEATURE] "
 labels: enhancement
 assignees: ''
 ---
 
 ## Problem Statement
-A clear and concise description of the problem, limitation, or evaluation gap.
+A clear and concise description of the developer problem or analysis gap.
 
 ## Proposed Solution
 A detailed explanation of the proposed feature, tool, or repository adapter.
 
-## Target Repository & Commit (if applicable)
-- Repository URL:
-- Pinned Commit SHA:
-- Language & Test Runner:
+## Target Scope (if applicable)
+- Language / Framework:
+- CLI Command or Agent Tool affected:
+- Offline/Deterministic vs Optional LLM behavior:
 
-## Feasibility & Implementation Considerations
+## Verification & Acceptance Criteria
 - How can this feature be verified empirically?
-- What gates (G0, G1, G2, G3) will validate its correctness?
-- Does it require changes to the core engine or only an adapter?
+- Does it preserve read-only / permission-gated safety boundaries?
 
 ## Alternatives Considered
 Other approaches evaluated and why they were rejected.

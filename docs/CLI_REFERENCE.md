@@ -4,7 +4,7 @@
 **Executable:** `workee` (backward-compatible aliases: `repomind`, `task-factory`)
 
 > [!NOTE]
-> This reference clearly separates **Currently Working Commands** (verified in `src/task_factory/cli.py`) from **Planned Local-First Commands** on the [ROADMAP.md](file:///c:/Users/vedra/OneDrive/Documents/My%20Projects/Workee/ROADMAP.md).
+> All commands below are verified against `src/task_factory/cli.py`. For setup and troubleshooting, see [SUPPORT.md](../SUPPORT.md).
 
 ---
 
@@ -20,6 +20,8 @@ workee gaps [target] [--provider mock|gemini|github|copilot] [--json]
 workee audience [target] [--provider mock|gemini|github|copilot] [--json]
 workee cto [target] [--provider mock|gemini|github|copilot] [--model MODEL]
 workee package [target] [--output-dir DIR] [--finding-index N] [--provider mock|gemini|github|copilot] [--json]
+workee fix [path] [--issue KEYWORD] [--yes] [--provider mock|gemini|github|copilot] [--json]
+workee setup [--token TOKEN] [--backend copilot|github|gemini] [--clear]
 ```
 
 - `workee scan`: Inspects a local project directory, detects languages, manifests, dependencies, entry points, Git state, and host tool versions, and runs Python AST analysis with explicit `CONFIRMED` / `INFERRED` / `UNKNOWN` boundaries.
@@ -30,6 +32,8 @@ workee package [target] [--output-dir DIR] [--finding-index N] [--provider mock|
 - `workee audience`: Generates AI-simulated user personas (`[SIMULATED]`) to evaluate UX, workflows, and adoption barriers on a local folder or GitHub URL.
 - `workee cto`: Pre-scans a local folder or GitHub URL once, prints an executive `[CTO Brief]`, and launches an interactive AI CTO session with cached project, quality, and gap context for follow-up Q&A.
 - `workee package`: Emits a complete, reproducible development task package (`instruction.md`, `task.toml`, `solution/`, `tests/`, `environment/`, `provenance.json`) from prioritized quality findings or technical gaps without modifying the target repo.
+- `workee fix`: Runs a permission-gated Plan -> Diff -> Confirm -> Apply -> Verify loop on a local project, automatically rolling back edits if existing `pytest` checks fail.
+- `workee setup`: Saves your AI CTO token once to `~/.workee/credentials.json` (`--clear` removes it).
 
 ### Conversational Agent (Default Entrypoint)
 Running `workee` with no arguments launches the interactive conversational terminal session (`MockProvider` offline by default; `GeminiProvider` when `--provider gemini` or `WORKEE_PROVIDER=gemini` with `GEMINI_API_KEY` set).

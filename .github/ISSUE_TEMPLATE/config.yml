@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security Vulnerability Reporting
+    url: https://github.com/VedrajSingh21/workee/blob/main/SECURITY.md
+    about: Please do not report security vulnerabilities in public issues. Follow our Security Policy.
+  - name: Community Support & Usage Questions
+    url: https://github.com/VedrajSingh21/workee/blob/main/SUPPORT.md
+    about: Check SUPPORT.md for troubleshooting, setup help, and GitHub Discussions guidance.

@@ -18,6 +18,22 @@ dist/
 build/
 *.egg-info/
 
+# Secrets & Credentials (never commit)
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+
+# Generated Workee Task Packages & Coverage/Tool Caches
+workee_packages/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
 # OS and IDE files
 .DS_Store
 Thumbs.db

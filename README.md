@@ -32,7 +32,7 @@ AI-assisted coding enables developers to generate code faster than they can unde
 
 ## 3. Architecture Overview
 
-Workee is structured as a **modular monolithic Python CLI** (`src/task_factory/`) organized around nine conceptual layers (detailed in [ARCHITECTURE.md](file:///c:/Users/vedra/OneDrive/Documents/My%20Projects/Workee/ARCHITECTURE.md)):
+Workee is structured as a **modular monolithic Python CLI** (`src/task_factory/`) organized around nine conceptual layers:
 
 1. Local Project Access & Environment Detection
 2. Repository Understanding & AST Intelligence
@@ -63,19 +63,17 @@ Workee is evolving from its original **Coding Task Factory** foundation (`src/ta
 - **Python Diff-Scoped Mutation & Failure Taxonomy (`validation/mutation.py`, `validation/taxonomy.py`):** AST mutation engine and 4-way pytest failure classifier.
 - **Legacy Benchmark Pipeline (`intake`, `analyze`, `discover`, `generate-*`, `validate`, `tasks/click_*`):** Operational for pinned `pallets/click` Harbor 0.25.x benchmark tasks.
 
-### Planned / In Progress (See [ROADMAP.md](file:///c:/Users/vedra/OneDrive/Documents/My%20Projects/Workee/ROADMAP.md))
-- Local `quality`, `test-gen`, and generalized `discover` CLI commands (Phase 2).
-- Decoupling `cli.py`, `config.py`, and `agent/progress.py` from `click`-only assumptions.
-- AI-Simulated Audience evaluation (`workee audience`).
-- General-purpose reproducible task packaging (`workee package`).
-
-*Audit Baseline Note:* Running `.venv\Scripts\python.exe -m pytest -q tests/unit tests/ci/test_workflow_verifier.py` on Windows during the realignment audit yielded `494 passed, 1 skipped, 18 failed` (14 MSYS2 `bash.exe` sandbox failures in `test_g4_linux_preflight.py`, 4 `G0` baseline/intake failures in `test_validation_cli.py` and `test_validation_engine.py`).
+### Status Classification
+- **Implemented & Verified (Offline + Unit Tested):** `workee scan`, `workee explain`, `workee quality` (static Python AST, JS/TS checks, hygiene/unusual files, sandbox GitHub clone), `workee test-gen`, `workee gaps`, `workee audience` (`[SIMULATED]`), `workee cto`, `workee package`, `workee setup`, `workee fix` (permission-gated + rollback), `workee knowledge`, and `workee config`.
+- **Implemented / Requires Live Token for Full LLM Reasoning:** `GitHubModelsProvider` (`GITHUB_TOKEN` with `models:read`) and `GeminiProvider` (`GEMINI_API_KEY`). Unit tests verify request/response handling with mocks; live API calls require your own token.
+- **Legacy Benchmark Pipeline (Operational for `pallets/click` + Harbor 0.25.x):** `intake`, `analyze`, `discover`, `generate-*`, `validate` (G0–G6), `certify-g4`, `tasks`.
+- **Unsupported / Deferred:** Full AST symbol-graph parsing for non-Python languages (JS/TS has static hygiene/pattern checks; other languages are detected by file extension/manifest only), and non-Python `test-gen`.
 
 ---
 
 ## 5. Installation & CLI Usage
 
-Requires **Python >= 3.12**. See [docs/INSTALLATION.md](file:///c:/Users/vedra/OneDrive/Documents/My%20Projects/Workee/docs/INSTALLATION.md) and [docs/CLI_REFERENCE.md](file:///c:/Users/vedra/OneDrive/Documents/My%20Projects/Workee/docs/CLI_REFERENCE.md) for full details.
+Requires **Python >= 3.12** and **Git 2.40+**. See [docs/INSTALLATION.md](docs/INSTALLATION.md) and [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md) for full details.
 
 ```bash
 # Install in editable mode
@@ -102,15 +100,18 @@ workee audience .
 # Generate a complete, reproducible task package from top findings/gaps
 workee package .
 
+# One-time AI CTO token setup (optional; offline static mode works without a key)
+workee setup
+
+# Permission-gated surgical fix + pytest verification on a local repo
+workee fix .
+
 # Launch Conversational AI CTO pre-loaded with a local repo or GitHub URL
 workee cto .
 workee cto https://github.com/pallets/click
 
-# Launch Conversational AI CTO (offline mock provider)
+# Launch Conversational AI CTO directly
 workee
-
-# Launch with Gemini (requires GEMINI_API_KEY)
-workee chat --provider gemini
 
 # Knowledge & config inspection
 workee knowledge stats
@@ -119,14 +120,36 @@ workee config validate
 
 ---
 
-## 6. Key Documentation
+## 6. Testing & Verification
 
-- [PRODUCT_VISION.md](file:///c:/Users/vedra/OneDrive/Documents/My%20Projects/Workee/PRODUCT_VISION.md) — Product philosophy, target users, and positioning
-- [PRODUCT_SCOPE.md](file:///c:/Users/vedra/OneDrive/Documents/My%20Projects/Workee/PRODUCT_SCOPE.md) — Detailed scope of the 9 primary capabilities
-- [CURRENT_STATE_AUDIT.md](file:///c:/Users/vedra/OneDrive/Documents/My%20Projects/Workee/CURRENT_STATE_AUDIT.md) — Complete codebase inventory, debt, and conflicts
-- [ARCHITECTURE.md](file:///c:/Users/vedra/OneDrive/Documents/My%20Projects/Workee/ARCHITECTURE.md) — 9-layer modular architecture and safety model
-- [ROADMAP.md](file:///c:/Users/vedra/OneDrive/Documents/My%20Projects/Workee/ROADMAP.md) — Prioritized 5-phase engineering roadmap
-- [TECHNICAL_RISK_REGISTER.md](file:///c:/Users/vedra/OneDrive/Documents/My%20Projects/Workee/TECHNICAL_RISK_REGISTER.md) — Active and historical technical risks
-- [docs/CLI_REFERENCE.md](file:///c:/Users/vedra/OneDrive/Documents/My%20Projects/Workee/docs/CLI_REFERENCE.md) — Working vs. planned CLI commands
+Run the Workee developer-intelligence and agent test suite:
+```bash
+python -m pytest -v tests/unit/intelligence/ tests/unit/test_agent.py tests/unit/test_agent_provider_error.py
+```
 
-*Historical Hackathon Reference:* `01_Complete_Project_Plan.md`, `02_Phases_and_Roadmap.md`, `03_Feature_Inventory.md`, `04_Rules_Do_and_Donts.md`, `PROJECT_UNDERSTANDING.md`, and `IMPLEMENTATION_PLAN.md` are preserved for historical engineering context and are superseded by the documents above.
+Run the Harbor / workflow verifier harness (Linux or CI):
+```bash
+python tests/ci/test_workflow_verifier.py
+```
+
+---
+
+## 7. Contributing, Security, Support & License
+
+- **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md) for fork/PR workflow, branch naming, Conventional Commits, and analyzer extension guides.
+- **Code of Conduct:** See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+- **Support & Troubleshooting:** See [SUPPORT.md](SUPPORT.md).
+- **Security Policy:** **Never** report vulnerabilities in public issues. See [SECURITY.md](SECURITY.md).
+- **License & Third-Party Notices:** Licensed under the [MIT License](LICENSE). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+---
+
+## 8. Key Documentation
+
+- [docs/INSTALLATION.md](docs/INSTALLATION.md) — Installation & environment setup
+- [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md) — Full CLI reference
+- [CONTRIBUTING.md](CONTRIBUTING.md) — Contributor guide & extension points
+- [SUPPORT.md](SUPPORT.md) — Support & troubleshooting
+- [SECURITY.md](SECURITY.md) — Security policy & disclosure
+- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — Dependency licenses & notices
+- [CHANGELOG.md](CHANGELOG.md) — Release and change history

@@ -5,12 +5,34 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "coding-task-factory"
 version = "0.1.0"
-description = "Workee - Repository Intelligence & Coding Task Factory"
+description = "Workee - Local-First Developer Intelligence & AI CTO CLI"
 readme = "README.md"
+license = { file = "LICENSE" }
+authors = [
+    { name = "Vedraj Singh" },
+]
+keywords = ["cli", "developer-tools", "ast", "code-quality", "ai-cto", "testing"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Quality Assurance",
+    "Topic :: Software Development :: Testing",
+]
 requires-python = ">=3.12"
 dependencies = [
     "pytest>=8.0.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/VedrajSingh21/workee"
+Repository = "https://github.com/VedrajSingh21/workee"
+Issues = "https://github.com/VedrajSingh21/workee/issues"
+Changelog = "https://github.com/VedrajSingh21/workee/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 agent = [

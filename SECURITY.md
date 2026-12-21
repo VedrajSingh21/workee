@@ -2,30 +2,39 @@
 
 ## 1. Scope
 
-Coding Task Factory provides an automated framework for generating, testing, and packaging coding benchmark tasks in isolated environments. We take the security and integrity of our verification harnesses, execution sandboxes, and dependencies seriously.
+**Workee** (including the Coding Task Factory benchmark harness) analyzes local repositories, clones public GitHub repositories into isolated temporary sandboxes, executes generated/existing `pytest` suites, and optionally applies permission-gated edits (`workee fix`). We take the security of local workspaces, credentials, and execution sandboxes seriously.
 
 ---
 
-## 2. Reporting a Vulnerability
+## 2. Security Design Baseline
 
-If you discover a security vulnerability or potential attack vector within this repository (such as container breakout, malicious task payload execution, or credential handling issues), please do not disclose it publicly through GitHub issues or pull requests.
+- **Local-First & Read-Only by Default:** `workee scan`, `workee explain`, `workee quality`, `workee gaps`, and `workee audience` do not modify target repositories.
+- **Permission-Gated Mutations:** `workee fix` and `ActionRegistry` mutating actions (`apply_edit`, `generate_local_tests --write`) require explicit `[y/N]` confirmation (or `--yes`) and fail closed in non-interactive runs.
+- **Credential Hygiene:** Tokens saved via `workee setup` are stored locally in `~/.workee/credentials.json` (`0600` on POSIX) and are never printed in CLI output or reports. `.env` and key files (`.pem`, `.key`) are skipped during scans and ignored by `.gitignore`.
+- **Safe Subprocess Execution:** Git and pytest invocations use `shell=False` with bounded timeouts; GitHub sandbox clones strip `.git/hooks` and enforce HTTPS-only URLs.
+
+---
+
+## 3. Reporting a Vulnerability
+
+If you discover a security vulnerability (such as path traversal outside workspace boundaries, secret leakage in logs/reports, unsafe command execution, or container breakout), **please do not disclose it publicly through GitHub issues or pull requests**.
 
 ### Reporting Channel
-- **Private Vulnerability Reporting:** As the public repository configuration is finalized, please check whether GitHub Private Vulnerability Reporting is enabled on this repository.
-- **Interim Contact:** If private vulnerability reporting is not yet enabled, please contact the repository maintainer directly via GitHub profile contact details rather than opening a public issue.
+- **Private Vulnerability Reporting:** Check the repository's **Security** tab for GitHub Private Vulnerability Reporting.
+- **Interim Contact:** If private vulnerability reporting is not yet enabled, contact the maintainer (`@VedrajSingh21`) directly via their GitHub profile rather than opening a public issue.
 
 ---
 
-## 3. What to Include in Your Report
+## 4. What to Include in Your Report
 
-To help us triage and investigate the issue promptly, please include:
+To help maintainers triage and reproduce the issue promptly, please include:
 - A clear description of the vulnerability and its potential impact.
-- Step-by-step instructions or a minimal proof-of-concept reproducing the issue.
-- Details regarding the execution environment (OS, Python version, Docker version, Harbor version).
-- Any proposed mitigations or remediation steps if available.
+- Step-by-step instructions or a minimal proof-of-concept.
+- Environment details (OS, Python version, and optional Docker/Harbor version).
+- Any suggested mitigations if available.
 
 ---
 
-## 4. Responsible Disclosure
+## 5. Responsible Disclosure
 
-We ask that you allow reasonable time for the project maintainers to investigate, verify, and remediate the reported vulnerability before publishing details or disclosing them to third parties.
+Please allow reasonable time for maintainers to investigate, verify, and remediate the reported vulnerability before publishing details to third parties.
