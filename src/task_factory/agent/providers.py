@@ -14,7 +14,10 @@ import urllib.request
 import weakref
 from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence
+
+if TYPE_CHECKING:
+    from task_factory.config import TaskFactoryConfig
 
 
 class ProviderError(Exception):
@@ -93,8 +96,9 @@ class BaseLanguageModelProvider(ABC):
     def generate_chat_response(
         self,
         messages: List[ChatMessage],
-        available_tools: List[ToolDefinition],
+        available_tools: Optional[List[ToolDefinition]] = None,
         temperature: float = 0.0,
+        system_prompt: Optional[str] = None,
     ) -> ProviderResponse:
         """Generates conversational response and/or tool calls."""
         pass
@@ -328,8 +332,9 @@ class MockProvider(BaseLanguageModelProvider):
     def generate_chat_response(
         self,
         messages: List[ChatMessage],
-        available_tools: List[ToolDefinition],
+        available_tools: Optional[List[ToolDefinition]] = None,
         temperature: float = 0.0,
+        system_prompt: Optional[str] = None,
     ) -> ProviderResponse:
         self.call_history.append(list(messages))
 
@@ -1689,11 +1694,12 @@ class GeminiProvider(BaseLanguageModelProvider):
     def generate_chat_response(
         self,
         messages: List[ChatMessage],
-        available_tools: List[ToolDefinition],
+        available_tools: Optional[List[ToolDefinition]] = None,
         temperature: float = 0.2,
+        system_prompt: Optional[str] = None,
     ) -> ProviderResponse:
         # Build tool declarations
-        declarations = [convert_tool_definition_to_gemini_declaration(t) for t in available_tools]
+        declarations = [convert_tool_definition_to_gemini_declaration(t) for t in (available_tools or [])]
 
         try:
             from google import genai
@@ -1706,7 +1712,7 @@ class GeminiProvider(BaseLanguageModelProvider):
 
         # Prepare request payload outside retry loop
         try:
-            system_instruction = extract_gemini_system_instruction(messages)
+            system_instruction = extract_gemini_system_instruction(messages) or system_prompt
             config_kwargs: Dict[str, Any] = {
                 "temperature": temperature,
             }

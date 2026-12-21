@@ -17,6 +17,7 @@ from typing import Any, Optional
 from task_factory.config import (
     ConfigurationError,
     TaskFactoryConfig,
+    load_config,
     load_workee_config,
     validate_configuration,
 )

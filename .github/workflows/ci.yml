@@ -52,6 +52,14 @@ jobs:
           python -m compileall -q src/task_factory
           python -c "import task_factory; from task_factory.cli import main; print('OK')"
 
+      - name: Run Ruff lint checks
+        run: |
+          python -m ruff check src/task_factory/intelligence tests/unit/intelligence
+
+      - name: Run Mypy static type checks
+        run: |
+          python -m mypy
+
       - name: Run Workee Intelligence & Agent Unit Tests
         run: |
           python -m pytest -v tests/unit/intelligence/ tests/unit/test_agent.py tests/unit/test_agent_provider_error.py

@@ -12,7 +12,6 @@ import ast
 import datetime
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -74,7 +73,7 @@ class TestGenerationReport:
     written_to_disk: bool
     output_dir: Optional[str]
     generated_files: List[GeneratedTestFile] = field(default_factory=list)
-    execution: TestRunResult = field(default_factory=TestRunResult)
+    execution: TestRunResult = field(default_factory=lambda: TestRunResult(status="NOT_RUN"))
     warnings: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -327,7 +326,7 @@ class LocalTestGenerator:
                 py_paths.insert(0, str(root / "src"))
             env["PYTHONPATH"] = os.pathsep.join(py_paths)
 
-            cmd = [sys.executable, "-m", "pytest", "-q", str(run_dir)]
+            cmd = [sys.executable, "-B", "-m", "pytest", "-q", str(run_dir)]
             try:
                 proc = subprocess.run(
                     cmd,

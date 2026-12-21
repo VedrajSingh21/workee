@@ -152,7 +152,6 @@ class TaskPackageBuilder:
         )
 
         selected_finding: Optional[QualityFinding] = None
-        selected_gap_title: Optional[str] = None
         selected_gap_desc: Optional[str] = None
         selected_gap_action: Optional[str] = None
         severity = "MEDIUM"
@@ -177,7 +176,6 @@ class TaskPackageBuilder:
             title = gap.title
             severity = gap.severity
             epistemic_status = gap.status
-            selected_gap_title = gap.title
             selected_gap_desc = gap.evidence
             selected_gap_action = gap.recommended_action
 
@@ -258,10 +256,10 @@ class TaskPackageBuilder:
 
         # 3. solution/
         patch_verified = False
-        if matching_patch and matching_patch.diff_text.strip():
+        if matching_patch and matching_patch.unified_diff.strip():
             patch_verified = matching_patch.verification_status == "VERIFIED_FIX"
             patch_path = sol_dir / "fix.patch"
-            patch_path.write_text(matching_patch.diff_text, encoding="utf-8")
+            patch_path.write_text(matching_patch.unified_diff, encoding="utf-8")
             files_written.append(str(patch_path))
             solve_sh = (
                 "#!/usr/bin/env bash\n"

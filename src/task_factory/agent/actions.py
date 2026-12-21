@@ -1309,7 +1309,7 @@ class ActionRegistry:
         if not project_root.is_dir():
             raise ActionExecutionError(f"Directory not found: {raw_path}")
 
-        cmd = [sys.executable, "-m", "pytest", "-q"]
+        cmd = [sys.executable, "-B", "-m", "pytest", "-q"]
         test_target = str(args.get("test_target") or "").strip()
         if test_target:
             resolved_test = self._resolve_permitted_workspace_path(

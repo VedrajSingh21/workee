@@ -11,7 +11,6 @@ from __future__ import annotations
 import datetime
 import json
 from dataclasses import asdict, dataclass, field
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from task_factory.agent.knowledge_models import redact_secrets_in_text

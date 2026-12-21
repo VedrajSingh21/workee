@@ -8,6 +8,10 @@ import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from task_factory.registry import RepositoryDefinition
 
 from task_factory.errors import (
     CommitShaMismatchError,
