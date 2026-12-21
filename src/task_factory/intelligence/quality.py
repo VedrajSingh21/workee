@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import ast
 import datetime
-import json
 import subprocess
 import sys
 from dataclasses import asdict, dataclass, field

@@ -148,7 +148,7 @@ class AgenticFixEngine:
         issue_norm = (issue or "").strip().lower()
 
         for patch in quality_report.recommended_patches:
-            if not patch.diff_text.strip():
+            if not patch.unified_diff.strip():
                 continue
             matching = next(
                 (f for f in quality_report.findings if f.file_path == patch.file_path),
@@ -186,7 +186,7 @@ class AgenticFixEngine:
             )
 
         original_text = target_file.read_text(encoding="utf-8")
-        updated_text = _apply_unified_diff_to_text(original_text, selected_patch.diff_text)
+        updated_text = _apply_unified_diff_to_text(original_text, selected_patch.unified_diff)
         if updated_text is None:
             return FixSessionReport(
                 schema_version=self.SCHEMA_VERSION,
@@ -194,7 +194,7 @@ class AgenticFixEngine:
                 project_root=str(project_root),
                 status="NO_FIXABLE_FINDINGS",
                 target_file=selected_patch.file_path,
-                diff_preview=selected_patch.diff_text,
+                diff_preview=selected_patch.unified_diff,
                 warnings=["Synthesized diff could not be applied cleanly to the current file."],
             )
 
@@ -232,8 +232,13 @@ class AgenticFixEngine:
                 verified=False,
             )
 
-        # Apply edit
+        # Apply edit and invalidate any existing .pyc for the modified module
         target_file.write_text(updated_text, encoding="utf-8")
+        if target_file.suffix.lower() == ".py":
+            pycache_dir = target_file.parent / "__pycache__"
+            if pycache_dir.is_dir():
+                for pyc in pycache_dir.glob(f"{target_file.stem}.*.pyc"):
+                    pyc.unlink(missing_ok=True)
 
         # Verify: Python AST check + pytest if tests exist
         if target_file.suffix.lower() == ".py":
@@ -259,7 +264,7 @@ class AgenticFixEngine:
         if has_tests:
             try:
                 proc = subprocess.run(
-                    [sys.executable, "-m", "pytest", "-q"],
+                    [sys.executable, "-B", "-m", "pytest", "-q"],
                     cwd=str(project_root),
                     capture_output=True,
                     text=True,

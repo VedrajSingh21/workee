@@ -1293,6 +1293,11 @@ class ActionRegistry:
             )
         )
         target_path.write_text(updated, encoding="utf-8")
+        if target_path.suffix.lower() == ".py":
+            pycache_dir = target_path.parent / "__pycache__"
+            if pycache_dir.is_dir():
+                for pyc in pycache_dir.glob(f"{target_path.stem}.*.pyc"):
+                    pyc.unlink(missing_ok=True)
         return ActionResult(
             action_name="apply_edit",
             success=True,
@@ -1309,7 +1314,7 @@ class ActionRegistry:
         if not project_root.is_dir():
             raise ActionExecutionError(f"Directory not found: {raw_path}")
 
-        cmd = [sys.executable, "-m", "pytest", "-q"]
+        cmd = [sys.executable, "-B", "-m", "pytest", "-q"]
         test_target = str(args.get("test_target") or "").strip()
         if test_target:
             resolved_test = self._resolve_permitted_workspace_path(

@@ -6,10 +6,8 @@ Comprehensive unit and CLI tests for `workee scan` and `workee explain`
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
-import pytest
 from task_factory.cli import main
 from task_factory.git import run_git
 from task_factory.intelligence import ProjectExplainer, ProjectScanner

@@ -122,8 +122,10 @@ workee config validate
 
 ## 6. Testing & Verification
 
-Run the Workee developer-intelligence and agent test suite:
+Run the linter, static type checker, and Workee developer-intelligence + agent test suite:
 ```bash
+python -m ruff check src/task_factory/intelligence tests/unit/intelligence
+python -m mypy
 python -m pytest -v tests/unit/intelligence/ tests/unit/test_agent.py tests/unit/test_agent_provider_error.py
 ```
 

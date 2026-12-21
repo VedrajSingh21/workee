@@ -106,6 +106,7 @@ __all__ = [
     "TaskPackageResult",
     "TechDetector",
     "TechnicalGap",
+    "TechnologyDetection",
     "TestExecutionSummary",
     "TestGenerationReport",
     "TestRunResult",

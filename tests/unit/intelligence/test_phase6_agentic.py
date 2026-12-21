@@ -1,13 +1,10 @@
 from __future__ import annotations
 
 import io
-import json
 import sys
 from pathlib import Path
 
 from task_factory.agent.actions import ActionRegistry
-from task_factory.agent.agent import AgentSession
-from task_factory.agent.providers import MockProvider
 from task_factory.cli import main
 from task_factory.config import TaskFactoryConfig
 from task_factory.intelligence import (

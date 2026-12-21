@@ -9,6 +9,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from typing import Any, Dict
 
 from task_factory.analyzers import ClickAnalyzer, serialize_analysis_result, write_analysis_result_atomic
 from task_factory.cli_handlers import (

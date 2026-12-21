@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any, List, Set, Tuple
+from typing import Any, List, Set
 
 _JS_TS_EXTENSIONS: Set[str] = {".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx"}
 _EVAL_RE = re.compile(r"\b(?:eval|Function)\s*\(")

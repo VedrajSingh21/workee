@@ -34,10 +34,13 @@ Thank you for your interest in contributing to **Workee**! We maintain high stan
    source .venv/bin/activate  # Windows PowerShell: .\.venv\Scripts\Activate.ps1
    pip install -e ".[dev]"
    ```
-4. **Run the test suite to verify your baseline:**
+4. **Run the test suite, linter, and type checker to verify your baseline:**
    ```bash
+   python -m ruff check src/task_factory/intelligence tests/unit/intelligence
+   python -m mypy
    python -m pytest -v tests/unit/intelligence/ tests/unit/test_agent.py tests/unit/test_agent_provider_error.py
    ```
+   *(Note: `mypy` is scoped via `pyproject.toml` to `src/task_factory/intelligence` while legacy modules are incrementally typed.)*
 
 ---
 
