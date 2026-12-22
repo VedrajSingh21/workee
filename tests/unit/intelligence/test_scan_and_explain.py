@@ -133,7 +133,9 @@ def test_scan_mixed_language_repository(tmp_path: Path):
     report = ProjectScanner().scan(tmp_path)
     langs = {l.language: l for l in report.technologies.languages}
     assert langs["Python"].ast_supported is True
-    assert langs["TypeScript"].ast_supported is False
+    assert langs["TypeScript"].ast_supported is True
+    ts_mod = next(m for m in report.modules if m.language == "TypeScript")
+    assert "App" in ts_mod.functions
     assert "npm" in report.technologies.package_managers
     assert "pip" in report.technologies.package_managers
     assert "vitest" in report.technologies.test_frameworks

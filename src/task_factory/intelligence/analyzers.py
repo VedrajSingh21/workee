@@ -16,6 +16,7 @@ from typing import Dict, List, Optional
 from task_factory.analyzers.python_ast import PythonASTParser
 
 from .go_ast import GoASTParser
+from .js_ast import JSASTParser
 from .models import ModuleAnalysisSummary
 
 DEFAULT_MAX_ANALYZED_MODULES = 300
@@ -148,8 +149,45 @@ class GoLanguageAnalyzer(BaseLanguageAnalyzer):
         return summaries
 
 
+class JSTSLanguageAnalyzer(BaseLanguageAnalyzer):
+    """Static structural AST analyzer for JavaScript and TypeScript files."""
+
+    def __init__(
+        self,
+        language: str = "JavaScript",
+        max_modules: int = DEFAULT_MAX_ANALYZED_MODULES,
+    ) -> None:
+        self.language = language
+        self.max_modules = max(1, max_modules)
+        self._parser = JSASTParser()
+
+    def analyze_files(self, root: Path, rel_paths: List[str]) -> List[ModuleAnalysisSummary]:
+        summaries: List[ModuleAnalysisSummary] = []
+        for rel_posix in rel_paths[: self.max_modules]:
+            fpath = root / rel_posix
+            mod_name = str(Path(rel_posix).with_suffix("")).replace("/", ".").replace("\\", ".")
+            inv = self._parser.parse_file(fpath, rel_posix, mod_name, self.language)
+            summaries.append(
+                ModuleAnalysisSummary(
+                    rel_path=inv.file_path,
+                    module_name=inv.module_name,
+                    language=self.language,
+                    line_count=inv.line_count,
+                    parsing_status=inv.parsing_status,
+                    imports=[imp.module for imp in inv.imports if imp.module],
+                    classes=[c.name for c in inv.classes],
+                    functions=[f.name for f in inv.functions],
+                    has_main_guard=False,
+                    syntax_error=inv.syntax_error,
+                )
+            )
+        return summaries
+
+
 _ANALYZER_REGISTRY: Dict[str, type[BaseLanguageAnalyzer]] = {
     "Python": PythonLanguageAnalyzer,
+    "JavaScript": JSTSLanguageAnalyzer,
+    "TypeScript": JSTSLanguageAnalyzer,
     "Go": GoLanguageAnalyzer,
 }
 
@@ -157,4 +195,8 @@ _ANALYZER_REGISTRY: Dict[str, type[BaseLanguageAnalyzer]] = {
 def get_language_analyzer(language: str) -> Optional[BaseLanguageAnalyzer]:
     """Return an instantiated language analyzer if AST support is implemented."""
     cls = _ANALYZER_REGISTRY.get(language)
-    return cls() if cls is not None else None
+    if cls is None:
+        return None
+    if cls is JSTSLanguageAnalyzer:
+        return JSTSLanguageAnalyzer(language=language)
+    return cls()

@@ -88,6 +88,44 @@ def analyze_js_ts_quality(
             continue
 
         lines = raw.splitlines()
+        # Structural AST checks: syntax errors and high branch complexity
+        from .js_ast import JSASTParser
+
+        lang_label = "TypeScript" if fpath.suffix.lower() in {".ts", ".tsx"} else "JavaScript"
+        ast_inv = JSASTParser().parse_source(raw, rel_posix, fpath.stem, lang_label)
+        if ast_inv.parsing_status == "SYNTAX_ERROR" and ast_inv.syntax_error:
+            findings.append(
+                finding_cls(
+                    id="QUAL-000",
+                    severity="HIGH",
+                    category="syntax",
+                    status="CONFIRMED",
+                    file_path=rel_posix,
+                    line_start=1,
+                    line_end=max(1, len(lines)),
+                    title=f"JS/TS structural syntax error: {ast_inv.syntax_error}",
+                    evidence=ast_inv.syntax_error,
+                    recommended_action="Fix the unbalanced delimiter or unterminated literal before shipping.",
+                )
+            )
+        else:
+            for fn in ast_inv.functions:
+                if fn.complexity_branches >= 10:
+                    findings.append(
+                        finding_cls(
+                            id="QUAL-000",
+                            severity="MEDIUM",
+                            category="complexity",
+                            status="CONFIRMED",
+                            file_path=rel_posix,
+                            line_start=fn.line_start,
+                            line_end=fn.line_end,
+                            title=f"High-complexity JS/TS function '{fn.name}' ({fn.complexity_branches} branches)",
+                            evidence=f"Function '{fn.name}' has {fn.complexity_branches} decision branches.",
+                            recommended_action="Extract helper functions or use early returns to reduce nesting.",
+                        )
+                    )
+
         if len(lines) > MAX_JS_MODULE_LINES:
             findings.append(
                 finding_cls(
