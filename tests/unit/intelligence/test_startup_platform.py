@@ -106,3 +106,90 @@ def test_pr_review_scopes_to_git_diff_and_enforces_fail_on(tmp_path: Path, capsy
     assert rc == 1
     assert "Workee AI CTO PR Review" in out
     assert "new_bad.py" in out
+
+
+
+def test_team_github_url_uses_mocked_sandbox(tmp_path: Path, monkeypatch) -> None:
+    from contextlib import contextmanager
+
+    from task_factory.intelligence import team as team_module
+
+    repo_dir = tmp_path / "demo"
+    repo_dir.mkdir()
+    (repo_dir / "app.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
+    (repo_dir / "README.md").write_text("# Demo\n", encoding="utf-8")
+    calls: list[str] = []
+    exited: list[bool] = []
+
+    @contextmanager
+    def fake_clone(url: str):
+        calls.append(url)
+        try:
+            yield repo_dir, "octo", "demo"
+        finally:
+            exited.append(True)
+
+    monkeypatch.setattr(team_module, "clone_github_sandbox", fake_clone)
+    url = "https://github.com/octo/demo"
+    report = AgentTeamOrchestrator().run(url, include_audience=False)
+
+    assert calls == [url]
+    assert exited == [True]
+    assert report.source_type == "github"
+    assert report.target == url
+    assert report.repo_name == "demo"
+    assert [r.agent_name for r in report.agent_reports] == [
+        "Architect Agent",
+        "Security & Quality Agent",
+        "Test Engineer Agent",
+        "Product & Gap Agent",
+    ]
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["git@github.com:octo/demo.git", "https://github.com/octo/demo.git"],
+)
+def test_team_github_url_forms_route_to_sandbox(url: str, tmp_path: Path, monkeypatch) -> None:
+    from contextlib import contextmanager
+
+    from task_factory.intelligence import team as team_module
+
+    calls: list[str] = []
+
+    @contextmanager
+    def fake_clone(target: str):
+        calls.append(target)
+        yield tmp_path, "octo", "demo"
+
+    monkeypatch.setattr(team_module, "clone_github_sandbox", fake_clone)
+    orchestrator = AgentTeamOrchestrator()
+    seen: dict[str, object] = {}
+
+    def fake_run_on_root(**kwargs):
+        seen.update(kwargs)
+        return "report"
+
+    monkeypatch.setattr(orchestrator, "_run_on_root", fake_run_on_root)
+    assert orchestrator.run(url, include_audience=False) == "report"
+    assert calls == [url]
+    assert seen["repo_dir"] == tmp_path
+    assert seen["source_type"] == "github"
+    assert seen["target"] == url
+
+
+def test_team_github_clone_failure_propagates(monkeypatch) -> None:
+    from task_factory.intelligence import team as team_module
+
+    def failing_clone(url: str):
+        raise ValueError(f"cannot clone {url}")
+
+    monkeypatch.setattr(team_module, "clone_github_sandbox", failing_clone)
+    orchestrator = AgentTeamOrchestrator()
+    monkeypatch.setattr(
+        orchestrator,
+        "_run_on_root",
+        lambda **kwargs: pytest.fail("_run_on_root must not run when cloning fails"),
+    )
+    with pytest.raises(ValueError, match="cannot clone"):
+        orchestrator.run("https://github.com/octo/missing", include_audience=False)
