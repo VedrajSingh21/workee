@@ -1,5 +1,5 @@
 name: 'Workee PR Review'
-description: 'Run Workee local-first AST, security, and quality PR review on changed files.'
+description: 'Run Workee local-first AST, security, and quality PR review on changed files and optionally post a PR comment.'
 inputs:
   target:
     description: 'Repository path to review'
@@ -17,14 +17,53 @@ inputs:
     description: 'Optional AI provider (mock, github, openai, openrouter, gemini, ollama)'
     required: false
     default: 'mock'
+  comment-on-pr:
+    description: 'Post or update a Pull Request comment with the review markdown (requires pull-requests: write)'
+    required: false
+    default: 'true'
+  github-token:
+    description: 'GitHub token for posting PR comments'
+    required: false
+    default: '${{ github.token }}'
 runs:
   using: 'composite'
   steps:
     - name: Run Workee PR Review
+      id: review
       shell: bash
       run: |
+        set +e
         ARGS=(pr-review "${{ inputs.target }}" --base-ref "${{ inputs.base-ref }}" --provider "${{ inputs.provider }}")
         if [ -n "${{ inputs.fail-on }}" ]; then
           ARGS+=(--fail-on "${{ inputs.fail-on }}")
         fi
-        python -m task_factory.cli "${ARGS[@]}"
+        python -m task_factory.cli "${ARGS[@]}" > workee_pr_review.md
+        EXIT_CODE=$?
+        cat workee_pr_review.md
+        echo "review_exit_code=${EXIT_CODE}" >> "${GITHUB_OUTPUT}"
+        exit 0
+
+    - name: Post or Update PR Comment
+      if: inputs.comment-on-pr == 'true' && github.event_name == 'pull_request'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        REPO: ${{ github.repository }}
+      run: |
+        MARKER="<!-- workee-pr-review -->"
+        {
+          echo "${MARKER}"
+          cat workee_pr_review.md
+        } > workee_pr_comment_body.md
+        EXISTING_ID=$(gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" --jq ".[] | select(.body | contains(\"${MARKER}\")) | .id" | head -n 1 || true)
+        if [ -n "${EXISTING_ID}" ]; then
+          gh api -X PATCH "repos/${REPO}/issues/comments/${EXISTING_ID}" -F body=@workee_pr_comment_body.md > /dev/null
+        else
+          gh api -X POST "repos/${REPO}/issues/${PR_NUMBER}/comments" -F body=@workee_pr_comment_body.md > /dev/null
+        fi
+
+    - name: Enforce fail-on exit code
+      shell: bash
+      run: |
+        exit "${{ steps.review.outputs.review_exit_code }}"

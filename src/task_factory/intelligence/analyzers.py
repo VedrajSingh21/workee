@@ -15,6 +15,7 @@ from typing import Dict, List, Optional
 
 from task_factory.analyzers.python_ast import PythonASTParser
 
+from .go_ast import GoASTParser
 from .models import ModuleAnalysisSummary
 
 DEFAULT_MAX_ANALYZED_MODULES = 300
@@ -115,8 +116,41 @@ class PythonLanguageAnalyzer(BaseLanguageAnalyzer):
         return summaries
 
 
+class GoLanguageAnalyzer(BaseLanguageAnalyzer):
+    """Static structural AST analyzer for Go source files."""
+
+    language = "Go"
+
+    def __init__(self, max_modules: int = DEFAULT_MAX_ANALYZED_MODULES) -> None:
+        self.max_modules = max(1, max_modules)
+        self._parser = GoASTParser()
+
+    def analyze_files(self, root: Path, rel_paths: List[str]) -> List[ModuleAnalysisSummary]:
+        summaries: List[ModuleAnalysisSummary] = []
+        for rel_posix in rel_paths[: self.max_modules]:
+            fpath = root / rel_posix
+            mod_name = str(Path(rel_posix).with_suffix("")).replace("/", ".").replace("\\", ".")
+            inv = self._parser.parse_file(fpath, rel_posix, mod_name)
+            summaries.append(
+                ModuleAnalysisSummary(
+                    rel_path=inv.file_path,
+                    module_name=inv.module_name,
+                    language=self.language,
+                    line_count=inv.line_count,
+                    parsing_status=inv.parsing_status,
+                    imports=inv.imports,
+                    classes=inv.types,
+                    functions=inv.functions,
+                    has_main_guard=False,
+                    syntax_error=inv.syntax_error,
+                )
+            )
+        return summaries
+
+
 _ANALYZER_REGISTRY: Dict[str, type[BaseLanguageAnalyzer]] = {
     "Python": PythonLanguageAnalyzer,
+    "Go": GoLanguageAnalyzer,
 }
 
 

@@ -107,15 +107,16 @@ def test_scan_empty_project(tmp_path: Path):
 
 
 def test_scan_unsupported_project_type_does_not_claim_ast(tmp_path: Path):
-    (tmp_path / "go.mod").write_text("module example.com/svc\n\ngo 1.22\n", encoding="utf-8")
-    (tmp_path / "main.go").write_text("package main\nfunc main() {}\n", encoding="utf-8")
+    (tmp_path / "Cargo.toml").write_text('[package]\nname = "rust-svc"\nversion = "0.1.0"\n', encoding="utf-8")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
 
     report = ProjectScanner().scan(tmp_path)
-    assert report.repo_name == "example.com/svc"
-    assert "go" in report.technologies.package_managers
-    go_lang = next(l for l in report.technologies.languages if l.language == "Go")
-    assert go_lang.ast_supported is False
-    assert any("Go AST analysis (not implemented" in u for u in report.technologies.unknown_or_unsupported)
+    assert report.repo_name == "rust-svc"
+    assert "cargo" in report.technologies.package_managers
+    rust_lang = next(lang for lang in report.technologies.languages if lang.language == "Rust")
+    assert rust_lang.ast_supported is False
+    assert any("Rust AST analysis (not implemented" in u for u in report.technologies.unknown_or_unsupported)
 
 
 def test_scan_mixed_language_repository(tmp_path: Path):

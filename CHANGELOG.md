@@ -1,18 +1,18 @@
 # Changelog
 
-All notable changes to the Coding Task Factory project are documented in this file.
+All notable changes to **Workee** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
-## [Unreleased]
+## [0.1.0] - 2026-12-22
 
 ### Added
-- Open-source repository documentation (`README.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `CHANGELOG.md`).
-- Structured GitHub issue templates for bug reporting and feature requests.
-- Standardized pull request template with verification checklists.
-- Architectural specifications and lifecycle review for Click 8.1.8 Candidate 1 (declarative mutually exclusive options).
+- **Local-First Developer Intelligence CLI:** `workee scan`, `workee explain`, `workee quality`, `workee test-gen`, `workee gaps`, `workee audience` (`[SIMULATED]`), `workee cto`, `workee package`, `workee fix`, `workee team`, `workee pr-review`, and `workee setup`.
+- **Multi-Model BYOK + Local LLM Support:** `GitHubModelsProvider` (`copilot`), `OpenAIProvider`, `OpenRouterProvider`, `GeminiProvider`, and local `OllamaProvider` (`http://localhost:11434/v1`).
+- **Reusable GitHub PR Review Action:** `.github/actions/workee-pr-review/action.yml` with diff-scoped checks and auto-commenting.
+- **Open-Source & CI Infrastructure:** `Workee CI` (Ubuntu + Windows, Ruff, Mypy, unit tests, CLI smoke), `THIRD_PARTY_NOTICES.md`, `SUPPORT.md`, and updated `CONTRIBUTING.md` / `SECURITY.md`.
 
 ---
 

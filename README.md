@@ -114,6 +114,32 @@ workee team .
 
 # Run diff-scoped Pull Request review
 workee pr-review . --base-ref origin/main --fail-on CRITICAL
+```
+
+Add Workee's reusable PR review bot to any GitHub repository in `.github/workflows/workee-review.yml`:
+```yaml
+name: Workee PR Review
+on: [pull_request]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install git+https://github.com/VedrajSingh21/workee.git
+      - uses: VedrajSingh21/workee/.github/actions/workee-pr-review@main
+        with:
+          fail-on: 'CRITICAL'
+```
+
+```bash
 
 # Launch Conversational AI CTO pre-loaded with a local repo or GitHub URL
 workee cto .
