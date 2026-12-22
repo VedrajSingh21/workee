@@ -423,13 +423,13 @@ def handle_knowledge(args: argparse.Namespace, cfg: TaskFactoryConfig) -> int:
         if args.knowledge_action == "check-stale":
             stale_recs = kb.check_stale_records()
             ws_stale = is_repository_index_stale(idx)
-            out_data = {
+            stale_out_data = {
                 "workspace_index_stale": ws_stale,
                 "stale_records_count": len(stale_recs),
                 "stale_keys": [r.key for r in stale_recs],
             }
             if args.json:
-                print(json.dumps(out_data, indent=2))
+                print(json.dumps(stale_out_data, indent=2))
             else:
                 print(f"Workspace index stale: {ws_stale}; Stale KB records: {len(stale_recs)}")
             return 0
@@ -913,7 +913,6 @@ def handle_setup(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
     import getpass
     from task_factory.intelligence.credentials import (
         clear_saved_credentials,
-        get_credentials_path,
         save_credentials,
     )
 

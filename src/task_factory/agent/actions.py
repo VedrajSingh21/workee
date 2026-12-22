@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from task_factory.analyzers import ClickAnalyzer, write_analysis_result_atomic
 from task_factory.config import TaskFactoryConfig, load_config
@@ -16,7 +16,6 @@ from task_factory.discovery import DiscoveryEngine, write_discovery_report_atomi
 from task_factory.errors import TaskFactoryError
 from task_factory.feature_tests import (
     FeatureTestGenerator,
-    FeatureTestRunner,
     FeatureTestValidator,
     serialize_generation_report,
 )
@@ -725,8 +724,8 @@ class ActionRegistry:
 
         try:
             repo_def = get_approved_repository(repo_id)
-        except Exception:
-            raise ActionExecutionError(f"Repository '{repo_id}' is not an approved intake repository nor the active workspace repository.")
+        except Exception as exc:
+            raise ActionExecutionError(f"Repository '{repo_id}' is not an approved intake repository nor the active workspace repository.") from exc
 
         if repo_def.id != "click":
             raise ActionExecutionError(f"Inspection for '{repo_def.id}' is not yet implemented.")
@@ -835,6 +834,10 @@ class ActionRegistry:
             task_dir = output_dir / solution.task_id
             patch_content = patches[solution.task_id]
             validation = val_map.get(solution.task_id)
+            if validation is None:
+                raise ActionExecutionError(
+                    f"Missing validation result for generated solution '{solution.task_id}'."
+                )
             write_solution_bundle_atomic(
                 task_dir=task_dir,
                 patch_content=patch_content,

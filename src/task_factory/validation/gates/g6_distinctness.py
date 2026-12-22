@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import datetime
 import time
-from typing import Any, Dict, List
+from typing import List
 
-from ..models import FailureClassification, GateResult, GateState, TaskPackageManifest
+from ..models import FailureClassification, GateResult, GateState
 from .base import BaseQualityGate, TaskValidationContext
 
 

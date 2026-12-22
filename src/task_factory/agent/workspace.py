@@ -13,7 +13,6 @@ from typing import Any, Dict, List, Optional
 
 from .repo_intelligence import (
     RepositoryIndex,
-    build_repository_index,
     get_or_build_repository_index,
     is_sensitive_path,
 )

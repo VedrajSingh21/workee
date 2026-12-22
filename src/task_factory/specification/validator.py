@@ -167,10 +167,10 @@ class SpecificationInputValidator:
             checkout_resolved = checkout_dir.resolve()
             try:
                 target_file.relative_to(checkout_resolved)
-            except ValueError:
+            except ValueError as exc:
                 raise SpecificationValidationError(
                     f"Evidence file '{file_path}' resolves outside checkout directory: {target_file}"
-                )
+                ) from exc
 
             if not target_file.is_file():
                 raise SpecificationValidationError(

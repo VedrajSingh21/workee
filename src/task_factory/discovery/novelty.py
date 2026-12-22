@@ -127,8 +127,8 @@ class NoveltyChecker:
                         if isinstance(item, ast.FunctionDef) and item.name == "parse_args":
                             cmd_parse_args = item
 
-            src_ev: list[SourceEvidence] = []
-            test_ev: list[SourceEvidence] = []
+            src_ev = []
+            test_ev = []
 
             if option_init:
                 params = [a.arg for a in option_init.args.args]
@@ -230,10 +230,9 @@ class NoveltyChecker:
         # Rule G: Fuzzy Subcommand Suggestion on Unknown Command
         if hypothesis.hypothesis_id == "HYP_GROUP_FUZZY_SUGGESTION":
             core_file = self.src_dir / "core.py"
-            parser_file = self.src_dir / "parser.py"
 
             with open(core_file, "r", encoding="utf-8") as f:
-                core_code = f.read()
+                f.read()
 
             src_ev = [
                 SourceEvidence(

@@ -4,7 +4,7 @@ Data models and schemas for Phase 5D Task Specification Generator.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from enum import Enum
 from typing import Any
 

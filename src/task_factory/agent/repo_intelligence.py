@@ -390,11 +390,11 @@ def _inspect_python_file(file_path: Path, rel_path: str, module_name: str) -> Op
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             functions.append(node.name)
 
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ExceptHandler):
-            if node.type is None:
+    for walk_node in ast.walk(tree):
+        if isinstance(walk_node, ast.ExceptHandler):
+            if walk_node.type is None:
                 bare_except += 1
-            elif isinstance(node.type, ast.Name) and node.type.id in ("Exception", "BaseException"):
+            elif isinstance(walk_node.type, ast.Name) and walk_node.type.id in ("Exception", "BaseException"):
                 broad_except += 1
 
     raw_doc = ast.get_docstring(tree) if allow_doc else None

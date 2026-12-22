@@ -15,7 +15,6 @@ import datetime
 import json
 import os
 import shutil
-import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -302,7 +301,7 @@ class GeminiBlindSolver(BlindSolverBackend):
                 private_transcript.append(
                     {
                         "turn": turn,
-                        "assistant_text": resp.content[:1000],
+                        "assistant_text": (resp.content or "")[:1000],
                         "tool_calls": [tc.to_dict() for tc in resp.tool_calls],
                         "usage": resp.usage,
                     }

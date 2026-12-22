@@ -2,14 +2,12 @@
 
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from ..errors import TaskFactoryError
 from ..git import run_git
 from .models import ExecutionPhase, TaskTestValidationResult, TestSuiteDefinition
 

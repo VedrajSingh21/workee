@@ -130,7 +130,7 @@ class BlindSolverValidationGate(BaseQualityGate):
             )
 
         # 3. Guard against legacy insecure solver contracts accepting `task_dir`
-        solve_fn = getattr(solver_instance, "solve")
+        solve_fn = solver_instance.solve
         sig = inspect.signature(solve_fn)
         if "task_dir" in sig.parameters:
             return GateResult(

@@ -13,7 +13,7 @@ from task_factory.specification.models import (
     TaskSpecification,
 )
 
-CANDIDATE_1_SIGNATURES = {
+CANDIDATE_1_SIGNATURES: dict[str, Any] = {
     "target_api": "click.option",
     "keywords": {"mutually_exclusive", "mutual_exclusion", "mutex", "conflicting_options", "exclusive_options"},
 }
@@ -32,7 +32,6 @@ class DistinctnessAnalyzer:
         candidate_spec: TaskSpecification,
         other_specs: list[TaskSpecification],
     ) -> TaskDistinctness:
-        opp_id_lower = candidate_spec.source_opportunity_id.lower()
         title_lower = candidate_spec.title.lower()
         scope_text = " ".join([
             candidate_spec.title,

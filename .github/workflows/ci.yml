@@ -54,7 +54,7 @@ jobs:
 
       - name: Run Ruff lint checks
         run: |
-          python -m ruff check src/task_factory/intelligence tests/unit/intelligence
+          python -m ruff check src/task_factory tests/unit/intelligence
 
       - name: Run Mypy static type checks
         run: |

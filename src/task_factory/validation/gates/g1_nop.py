@@ -8,7 +8,6 @@ Confirms behavioral test failures while distinguishing them from syntax, import,
 from __future__ import annotations
 
 import datetime
-import os
 import re
 import subprocess
 import tempfile

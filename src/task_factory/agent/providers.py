@@ -4,7 +4,6 @@ Model provider abstraction and implementations for Conversational Terminal Agent
 
 from __future__ import annotations
 
-import atexit
 import base64
 import json
 import os
@@ -56,7 +55,7 @@ class ChatMessage:
     action_name: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
-        d = {
+        d: Dict[str, Any] = {
             "role": self.role,
             "content": self.content,
         }
@@ -72,7 +71,7 @@ class ChatMessage:
 @dataclass
 class ProviderResponse:
     """Response returned from model provider."""
-    content: str
+    content: Optional[str] = None
     tool_calls: List[ToolCall] = field(default_factory=list)
     finish_reason: str = "stop"
     usage: Optional[Dict[str, int]] = None
@@ -449,11 +448,11 @@ class MockProvider(BaseLanguageModelProvider):
             elif action_name == "discover_features":
                 next_stage_hint = f"\n\nStage 3 (Discovery) complete! Next recommended stage: Task Specification Generation ('generate specs for {repo_id}')."
             elif action_name == "generate_specs":
-                next_stage_hint = f"\n\nStage 4 (Specification) complete! Next recommended stage: Reference Solutions & Behavioral Tests ('generate solutions', 'generate tests')."
+                next_stage_hint = "\n\nStage 4 (Specification) complete! Next recommended stage: Reference Solutions & Behavioral Tests ('generate solutions', 'generate tests')."
             elif action_name == "generate_solutions":
                 next_stage_hint = f"\n\nStage 5 (Reference Solutions) complete! Next recommended stage: Behavioral Test Suite Generation ('generate tests for {repo_id}')."
             elif action_name == "generate_tests":
-                next_stage_hint = f"\n\nStage 6 (Feature Tests) complete! Next recommended stage: Multi-Gate Quality Validation ('validate tasks')."
+                next_stage_hint = "\n\nStage 6 (Feature Tests) complete! Next recommended stage: Multi-Gate Quality Validation ('validate tasks')."
             elif action_name == "validate_tasks":
                 next_stage_hint = "\n\nStage 7 (Quality Validation) complete across benchmark tasks."
 
@@ -1721,7 +1720,8 @@ class GeminiProvider(BaseLanguageModelProvider):
             if system_instruction:
                 config_kwargs["system_instruction"] = system_instruction
             if declarations:
-                config_kwargs["tools"] = [types.Tool(function_declarations=declarations)]
+                fn_decls = [types.FunctionDeclaration(**decl) for decl in declarations]
+                config_kwargs["tools"] = [types.Tool(function_declarations=fn_decls)]
                 config_kwargs["automatic_function_calling"] = types.AutomaticFunctionCallingConfig(disable=True)
 
             config = types.GenerateContentConfig(**config_kwargs)

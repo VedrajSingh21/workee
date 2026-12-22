@@ -235,7 +235,7 @@ class PythonASTParser:
             )
 
         # 4. Keyword-only arguments
-        for arg, default in zip(args_node.kwonlyargs, args_node.kw_defaults):
+        for arg, default in zip(args_node.kwonlyargs, args_node.kw_defaults, strict=False):
             has_default = default is not None
             default_repr = _safe_unparse(default) if has_default else None
             parameters.append(

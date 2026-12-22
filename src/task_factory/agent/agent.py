@@ -13,14 +13,12 @@ from task_factory.config import TaskFactoryConfig, load_config
 
 from .actions import ActionRegistry, ActionResult
 from .intent import IntentAnalysis
-from .knowledge import KnowledgeBase, get_knowledge_base
 from .knowledge_models import contains_secret, redact_secrets_in_text
 from .providers import (
     BaseLanguageModelProvider,
     ChatMessage,
     ProviderError,
     ProviderResponse,
-    ToolCall,
     extract_context_from_messages,
     extract_task_context_from_messages,
     get_provider,
@@ -113,11 +111,11 @@ class AgentSession:
         if not self.messages:
             self.messages.append(ChatMessage(role="system", content=self.system_prompt))
         if hasattr(self.provider, "default_repo") and not getattr(self.provider, "default_repo", None):
-            setattr(self.provider, "default_repo", self.active_repo)
+            self.provider.default_repo = self.active_repo
         if hasattr(self.provider, "config"):
-            setattr(self.provider, "config", self.registry.config)
+            self.provider.config = self.registry.config
         if hasattr(self.provider, "retriever"):
-            setattr(self.provider, "retriever", self.retriever)
+            self.provider.retriever = self.retriever
 
     def refresh_workspace_context(self) -> WorkspaceContext:
         """Refreshes the active workspace context and returns the updated state."""
@@ -234,7 +232,7 @@ class AgentSession:
             parts.append(retrieval_res.context_text)
         self.messages[0].content = "\n\n".join(parts)
         if hasattr(self.provider, "session_state"):
-            setattr(self.provider, "session_state", session_state)
+            self.provider.session_state = session_state
 
     def send_user_message(
         self,
@@ -278,7 +276,7 @@ class AgentSession:
         if extracted_repo and (not self.last_intent or self.last_intent.workspace_relevance < 0.7 or self.last_intent.external_repo):
             self.active_repo = extracted_repo
             if hasattr(self.provider, "default_repo"):
-                setattr(self.provider, "default_repo", self.active_repo)
+                self.provider.default_repo = self.active_repo
         if extracted_commit:
             self.last_commit_sha = extracted_commit
 
@@ -288,7 +286,7 @@ class AgentSession:
             self.user_provided_context["active_task"] = self.active_task
 
         if hasattr(self.provider, "session_state"):
-            setattr(self.provider, "session_state", self._build_session_state())
+            self.provider.session_state = self._build_session_state()
 
         tools = self.registry.get_tool_definitions()
         rounds_executed = 0
@@ -306,16 +304,18 @@ class AgentSession:
                 self._compact_history_if_needed()
                 return err_msg
 
+            response_text = response.content or ""
+
             # If no tool calls emitted, record assistant message and return content
             if not response.tool_calls:
-                self.messages.append(ChatMessage(role="assistant", content=response.content))
+                self.messages.append(ChatMessage(role="assistant", content=response_text))
                 self._compact_history_if_needed()
-                return response.content
+                return response_text
 
             # Record assistant turn containing the tool calls
             assistant_msg = ChatMessage(
                 role="assistant",
-                content=response.content,
+                content=response_text,
                 tool_calls=response.tool_calls,
             )
             self.messages.append(assistant_msg)
@@ -427,7 +427,7 @@ class AgentSession:
                     target_lbl = str(exec_args.get("target") or ".").strip()
                     self.set_active_target_context(target_lbl, tc.action_name, res.data)
                     if hasattr(self.provider, "session_state"):
-                        setattr(self.provider, "session_state", self._build_session_state())
+                        self.provider.session_state = self._build_session_state()
                 self.recent_tool_summaries.append({
                     "action_name": tc.action_name,
                     "success": res.success,
@@ -441,7 +441,7 @@ class AgentSession:
                     self.workspace_context = self.retriever.refresh_workspace()
                     self._refresh_system_instruction(clean_input)
                     if hasattr(self.provider, "session_state"):
-                        setattr(self.provider, "session_state", self._build_session_state())
+                        self.provider.session_state = self._build_session_state()
 
                 self.messages.append(
                     ChatMessage(
@@ -501,7 +501,7 @@ def run_agent_repl(
         active_target_context=dict(initial_target_context or {}),
     )
     if hasattr(provider, "session_state"):
-        setattr(provider, "session_state", session._build_session_state())
+        provider.session_state = session._build_session_state()
 
     def interactive_confirm(prompt: str) -> bool:
         sys.stdout.write(prompt)

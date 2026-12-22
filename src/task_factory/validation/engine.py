@@ -8,7 +8,6 @@ from __future__ import annotations
 import ast
 import datetime
 import hashlib
-import os
 import platform
 import re
 import sys
@@ -30,7 +29,6 @@ from .gates import (
     TaskValidationContext,
 )
 from .models import (
-    FailureClassification,
     GateResult,
     GateState,
     TaskPackageManifest,
@@ -40,7 +38,6 @@ from .models import (
 from .serialization import (
     compute_directory_hash,
     compute_file_sha256,
-    write_validation_report_atomic,
 )
 
 

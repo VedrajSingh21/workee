@@ -7,7 +7,6 @@ Enforces mandatory baseline regression testing; skipping regression prevents ove
 from __future__ import annotations
 
 import datetime
-import os
 import platform
 import subprocess
 import time

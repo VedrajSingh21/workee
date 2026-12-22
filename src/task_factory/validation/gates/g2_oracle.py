@@ -7,7 +7,6 @@ and baseline behavior has zero regressions.
 from __future__ import annotations
 
 import datetime
-import os
 import re
 import subprocess
 import tempfile

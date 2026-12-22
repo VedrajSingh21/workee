@@ -13,7 +13,6 @@ from task_factory.discovery.models import (
     FeatureOpportunity,
     NoveltyVerdict,
     OpportunityStatus,
-    RejectionReason,
 )
 from task_factory.discovery.novelty import NoveltyChecker
 from task_factory.discovery.rules import HypothesisRuleEngine

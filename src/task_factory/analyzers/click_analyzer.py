@@ -348,7 +348,6 @@ class ClickAnalyzer(BaseRepositoryAnalyzer):
         # 2. Parameter Callback and Type Conversion
         param_class = next((c for c in core_mod.classes if c.name == "Parameter"), None) if core_mod else None
         param_loc = param_class.location if param_class else make_loc(core_mod, 600)
-        param_methods = [m.name for m in param_class.methods] if param_class else []
         extension_points.append(
             ExtensionPointInfo(
                 name="click.Parameter.processing_and_callbacks",

@@ -26,7 +26,7 @@ import time
 from dataclasses import asdict, dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from task_factory.git import run_git
 
@@ -271,7 +271,7 @@ def _node_byte_span(node: ast.AST, line_offsets: List[int]) -> Optional[Tuple[in
     col = getattr(node, "col_offset", None)
     end_lineno = getattr(node, "end_lineno", None)
     end_col = getattr(node, "end_col_offset", None)
-    if None in (lineno, col, end_lineno, end_col):
+    if lineno is None or col is None or end_lineno is None or end_col is None:
         return None
     if lineno < 1 or end_lineno < 1 or lineno > len(line_offsets) or end_lineno > len(line_offsets):
         return None

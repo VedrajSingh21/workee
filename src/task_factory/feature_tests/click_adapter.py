@@ -1,7 +1,7 @@
 """Click test adapter generating independent behavioral test suites from specifications."""
 
 import hashlib
-from typing import List, Tuple
+from typing import List
 
 from ..errors import TaskFactoryError
 from ..specification.models import TaskSpecification

@@ -15,10 +15,9 @@ from __future__ import annotations
 
 import ast
 import posixpath
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .models import FailureClassification, GateState
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 import datetime
 import math
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 from ..models import FailureClassification, GateResult, GateState
 from .base import BaseQualityGate, TaskValidationContext

@@ -2,7 +2,6 @@
 
 from typing import List, Set
 
-from ..errors import TaskFactoryError
 from ..specification.models import TaskSpecification
 from .models import TestSuiteDefinition
 

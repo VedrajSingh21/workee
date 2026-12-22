@@ -4,7 +4,7 @@ Signal extractor converting AST analysis and extension points into discovery sig
 
 from __future__ import annotations
 
-from task_factory.analyzers.models import AnalysisResult, ExtensionPointInfo, ModuleInventory
+from task_factory.analyzers.models import AnalysisResult
 from task_factory.discovery.models import DiscoverySignal
 
 

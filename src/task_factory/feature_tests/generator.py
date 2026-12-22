@@ -1,8 +1,7 @@
 """Core engine for generating independent feature test suites from specifications."""
 
-import hashlib
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 from ..errors import TaskFactoryError
 from ..specification.models import TaskSpecification
@@ -10,7 +9,6 @@ from .click_adapter import ClickTestAdapter
 from .models import FeatureTestManifest, TestSuiteDefinition
 from .serialization import (
     serialize_fail_to_pass,
-    serialize_generation_report,
     serialize_pass_to_pass,
     serialize_test_manifest,
 )

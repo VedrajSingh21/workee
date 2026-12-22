@@ -8,11 +8,7 @@ from __future__ import annotations
 
 import datetime
 import time
-from pathlib import Path
-from typing import Any, Dict
 
-from task_factory.discovery.novelty import NoveltyChecker
-from task_factory.discovery.rules import CapabilityHypothesis
 
 from ..models import FailureClassification, GateResult, GateState
 from .base import BaseQualityGate, TaskValidationContext

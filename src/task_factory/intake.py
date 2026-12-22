@@ -305,10 +305,10 @@ class RepositoryIntakeService:
             resolved_checkout.relative_to(resolved_base)
             if checkout_dir.is_absolute() and self.base_workspace_dir.is_absolute():
                 checkout_dir.relative_to(self.base_workspace_dir)
-        except ValueError:
+        except ValueError as exc:
             raise WorkspaceCollisionError(
                 f"Checkout path {checkout_dir} escapes base workspace directory {self.base_workspace_dir}."
-            )
+            ) from exc
 
         # 4. Check all intermediate directories between base_workspace_dir and checkout_dir
         curr = checkout_dir.parent

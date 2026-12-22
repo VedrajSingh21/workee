@@ -113,7 +113,7 @@ class IntentAnalyzer:
             has_ws_deictic = True
 
         # 2. Detect explicit external repo reference (distinct from active workspace)
-        from .providers import extract_explicit_repo_reference, extract_task_context_from_messages, resolve_task_identifier
+        from .providers import extract_explicit_repo_reference, resolve_task_identifier
 
         external_repo: Optional[str] = None
         for r in APPROVED_EXTERNAL_REPOS:

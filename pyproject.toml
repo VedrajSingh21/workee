@@ -69,4 +69,4 @@ select = ["F", "B"]
 python_version = "3.12"
 ignore_missing_imports = true
 warn_unused_ignores = true
-files = ["src/task_factory/intelligence"]
+files = ["src/task_factory"]

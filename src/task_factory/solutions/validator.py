@@ -5,15 +5,12 @@ and isolated patch application.
 
 from __future__ import annotations
 
-import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any
 
 from task_factory.errors import (
-    PatchApplicationError,
     SolutionValidationError,
-    SpecificationValidationError,
 )
 from task_factory.git import run_git
 from task_factory.intake import RepositoryIntakeService

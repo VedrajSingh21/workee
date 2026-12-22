@@ -31,7 +31,7 @@ from task_factory.cli_handlers import (
     handle_team,
     handle_test_gen,
 )
-from task_factory.config import ConfigurationError, TaskFactoryConfig, load_config, validate_configuration
+from task_factory.config import ConfigurationError, load_config
 from task_factory.discovery import DiscoveryEngine, serialize_discovery_report, write_discovery_report_atomic
 from task_factory.errors import TaskFactoryError
 from task_factory.intake import RepositoryIntakeService
@@ -1205,36 +1205,36 @@ def main(argv: list[str] | None = None) -> int:
 
             # Comprehensive provenance, path safety, and Git state validation via RepositoryIntakeService
             intake_service = RepositoryIntakeService(base_workspace_dir=workspace_dir)
-            provenance = intake_service.validate_checkout_provenance(
+            intake_service.validate_checkout_provenance(
                 repo_id=repo_def.id,
                 commit_sha=validated_sha,
                 checkout_dir=checkout_dir,
             )
 
             analyzer = ClickAnalyzer()
-            result = analyzer.analyze(checkout_dir=checkout_dir, repo_id=repo_def.id, commit_sha=validated_sha)
+            analyze_res = analyzer.analyze(checkout_dir=checkout_dir, repo_id=repo_def.id, commit_sha=validated_sha)
 
             output_path = (
                 Path(args.output).resolve()
                 if args.output
                 else (cfg.workspace_root / "analysis" / repo_def.id / validated_sha / "analysis.json").resolve()
             )
-            write_analysis_result_atomic(output_path, result)
+            write_analysis_result_atomic(output_path, analyze_res)
 
             if args.json:
-                print(serialize_analysis_result(result))
+                print(serialize_analysis_result(analyze_res))
             else:
                 print("============================================================")
                 print("REPOSITORY ANALYSIS: SUCCESS")
                 print("============================================================")
-                print(f"Repository ID:       {result.repository.repository_id}")
-                print(f"Commit SHA:          {result.repository.commit_sha}")
-                print(f"Analyzer Name:       {result.analyzer_name} (v{result.analyzer_version})")
-                print(f"Total Modules:       {result.summary['total_modules']}")
-                print(f"Total Classes:       {result.summary['total_classes']}")
-                print(f"Functions & Methods: {result.summary['total_functions_and_methods']}")
-                print(f"Public API Symbols:  {result.summary['public_symbols_count']}")
-                print(f"Extension Points:    {result.summary['extension_points_count']}")
+                print(f"Repository ID:       {analyze_res.repository.repository_id}")
+                print(f"Commit SHA:          {analyze_res.repository.commit_sha}")
+                print(f"Analyzer Name:       {analyze_res.analyzer_name} (v{analyze_res.analyzer_version})")
+                print(f"Total Modules:       {analyze_res.summary['total_modules']}")
+                print(f"Total Classes:       {analyze_res.summary['total_classes']}")
+                print(f"Functions & Methods: {analyze_res.summary['total_functions_and_methods']}")
+                print(f"Public API Symbols:  {analyze_res.summary['public_symbols_count']}")
+                print(f"Extension Points:    {analyze_res.summary['extension_points_count']}")
                 print(f"Analysis File:       {output_path}")
                 print("============================================================")
             return 0
@@ -1273,7 +1273,7 @@ def main(argv: list[str] | None = None) -> int:
 
             # Comprehensive provenance and checkout validation
             intake_service = RepositoryIntakeService(base_workspace_dir=workspace_dir)
-            provenance = intake_service.validate_checkout_provenance(
+            intake_service.validate_checkout_provenance(
                 repo_id=repo_def.id,
                 commit_sha=validated_sha,
                 checkout_dir=checkout_dir,
@@ -1284,36 +1284,36 @@ def main(argv: list[str] | None = None) -> int:
             analysis_result = analyzer.analyze(checkout_dir=checkout_dir, repo_id=repo_def.id, commit_sha=validated_sha)
 
             # Execute discovery
-            engine = DiscoveryEngine(checkout_dir=checkout_dir)
-            report = engine.discover(analysis_result)
+            discover_engine = DiscoveryEngine(checkout_dir=checkout_dir)
+            discover_report = discover_engine.discover(analysis_result)
 
             output_path = (
                 Path(args.output).resolve()
                 if args.output
                 else (cfg.workspace_root / "discovery" / repo_def.id / validated_sha / "opportunities.json").resolve()
             )
-            write_discovery_report_atomic(output_path, report, overwrite=args.overwrite)
+            write_discovery_report_atomic(output_path, discover_report, overwrite=args.overwrite)
 
             if args.json:
-                print(serialize_discovery_report(report))
+                print(serialize_discovery_report(discover_report))
             else:
                 print("============================================================")
                 print("FEATURE OPPORTUNITY DISCOVERY: SUCCESS")
                 print("============================================================")
-                print(f"Repository ID:       {report.repository_id}")
-                print(f"Commit SHA:          {report.commit_sha}")
-                print(f"Discovery Engine:    v{report.discovery_engine_version}")
-                print(f"Signals Extracted:   {report.total_signals_extracted}")
-                print(f"Hypotheses Evaluated:{report.total_hypotheses_evaluated}")
-                print(f"Accepted:            {report.counts_by_status.get('ACCEPTED', 0)}")
-                print(f"Rejected:            {report.counts_by_status.get('REJECTED', 0)}")
-                print(f"Uncertain:           {report.counts_by_status.get('UNCERTAIN', 0)}")
-                print(f"Manual Review:       {report.counts_by_status.get('REQUIRES_MANUAL_REVIEW', 0)}")
+                print(f"Repository ID:       {discover_report.repository_id}")
+                print(f"Commit SHA:          {discover_report.commit_sha}")
+                print(f"Discovery Engine:    v{discover_report.discovery_engine_version}")
+                print(f"Signals Extracted:   {discover_report.total_signals_extracted}")
+                print(f"Hypotheses Evaluated:{discover_report.total_hypotheses_evaluated}")
+                print(f"Accepted:            {discover_report.counts_by_status.get('ACCEPTED', 0)}")
+                print(f"Rejected:            {discover_report.counts_by_status.get('REJECTED', 0)}")
+                print(f"Uncertain:           {discover_report.counts_by_status.get('UNCERTAIN', 0)}")
+                print(f"Manual Review:       {discover_report.counts_by_status.get('REQUIRES_MANUAL_REVIEW', 0)}")
                 print(f"Report File:         {output_path}")
                 print("============================================================")
-                if report.counts_by_status.get("ACCEPTED", 0) > 0:
+                if discover_report.counts_by_status.get("ACCEPTED", 0) > 0:
                     print("ACCEPTED OPPORTUNITIES:")
-                    for opp in report.opportunities:
+                    for opp in discover_report.opportunities:
                         if opp.status.value == "ACCEPTED":
                             print(f"  [{opp.opportunity_id}] {opp.title} (Score: {opp.score.total_score}/100)")
                 print("============================================================")
@@ -1359,8 +1359,8 @@ def main(argv: list[str] | None = None) -> int:
 
             # Execute specification engine
             intake_service = RepositoryIntakeService(base_workspace_dir=workspace_dir)
-            engine = TaskSpecificationEngine(checkout_dir=checkout_dir, intake_service=intake_service)
-            report = engine.generate_from_report(
+            spec_engine = TaskSpecificationEngine(checkout_dir=checkout_dir, intake_service=intake_service)
+            spec_gen_report = spec_engine.generate_from_report(
                 report_input=discovery_path,
                 expected_repo_id=repo_def.id,
                 expected_commit_sha=validated_sha,
@@ -1371,24 +1371,24 @@ def main(argv: list[str] | None = None) -> int:
                 if args.output
                 else cfg.workspace_root / "task_specs" / repo_def.id / validated_sha / "task_specs.json"
             )
-            write_task_specification_report_atomic(output_path, report, overwrite=args.overwrite)
+            write_task_specification_report_atomic(output_path, spec_gen_report, overwrite=args.overwrite)
 
             if args.json:
-                print(serialize_task_specification_report(report))
+                print(serialize_task_specification_report(spec_gen_report))
             else:
                 print("============================================================")
                 print("TASK SPECIFICATION GENERATION: SUCCESS")
                 print("============================================================")
-                print(f"Repository ID:       {report.repository_id}")
-                print(f"Commit SHA:          {report.commit_sha}")
-                print(f"Engine Version:      v{report.specification_engine_version}")
-                print(f"Opportunities Eval:  {report.total_opportunities_evaluated}")
-                print(f"Specs Generated:     {report.specifications_generated_count}")
-                print(f"Distinctness:        {report.distinctness_summary}")
+                print(f"Repository ID:       {spec_gen_report.repository_id}")
+                print(f"Commit SHA:          {spec_gen_report.commit_sha}")
+                print(f"Engine Version:      v{spec_gen_report.specification_engine_version}")
+                print(f"Opportunities Eval:  {spec_gen_report.total_opportunities_evaluated}")
+                print(f"Specs Generated:     {spec_gen_report.specifications_generated_count}")
+                print(f"Distinctness:        {spec_gen_report.distinctness_summary}")
                 print(f"Report File:         {output_path}")
                 print("============================================================")
                 print("GENERATED SPECIFICATIONS:")
-                for spec in report.specifications:
+                for spec in spec_gen_report.specifications:
                     print(f"  [{spec.task_id}] {spec.title}")
                     print(f"    Source Opportunity: {spec.source_opportunity_id}")
                     print(f"    Status:             {spec.status}")
@@ -1441,9 +1441,9 @@ def main(argv: list[str] | None = None) -> int:
             spec_report = json.loads(spec_path.read_text(encoding="utf-8"))
 
             intake_service = RepositoryIntakeService(base_workspace_dir=workspace_dir)
-            engine = ReferenceSolutionEngine(intake_service=intake_service)
+            sol_engine = ReferenceSolutionEngine(intake_service=intake_service)
 
-            report, patches = engine.generate_solutions(
+            sol_report, patches = sol_engine.generate_solutions(
                 spec_report=spec_report,
                 checkout_dir=checkout_dir,
                 expected_repo_id=repo_def.id,
@@ -1457,8 +1457,8 @@ def main(argv: list[str] | None = None) -> int:
             )
             output_dir.mkdir(parents=True, exist_ok=True)
 
-            val_map = {v.task_id: v for v in report.validation_results}
-            for solution in report.solutions:
+            val_map = {v.task_id: v for v in sol_report.validation_results}
+            for solution in sol_report.solutions:
                 task_dir = output_dir / solution.task_id
                 patch_content = patches[solution.task_id]
                 validation = val_map[solution.task_id]
@@ -1472,26 +1472,26 @@ def main(argv: list[str] | None = None) -> int:
 
             write_solution_report_atomic(
                 target_path=output_dir / "solutions_report.json",
-                report=report,
+                report=sol_report,
                 overwrite=args.overwrite,
             )
 
             if args.json:
-                print(serialize_json_deterministic(report.to_dict()))
+                print(serialize_json_deterministic(sol_report.to_dict()))
             else:
                 print("============================================================")
                 print("REFERENCE SOLUTION GENERATION: SUCCESS")
                 print("============================================================")
-                print(f"Repository ID:       {report.repository_id}")
-                print(f"Commit SHA:          {report.commit_sha}")
-                print(f"Engine Version:      v{report.engine_version}")
-                print(f"Specs Evaluated:     {report.total_specifications_evaluated}")
-                print(f"Solutions Generated: {report.solutions_generated_count}")
-                print(f"Validated Cleanly:   {report.solutions_validated_count}")
+                print(f"Repository ID:       {sol_report.repository_id}")
+                print(f"Commit SHA:          {sol_report.commit_sha}")
+                print(f"Engine Version:      v{sol_report.engine_version}")
+                print(f"Specs Evaluated:     {sol_report.total_specifications_evaluated}")
+                print(f"Solutions Generated: {sol_report.solutions_generated_count}")
+                print(f"Validated Cleanly:   {sol_report.solutions_validated_count}")
                 print(f"Output Directory:    {output_dir}")
                 print("============================================================")
                 print("GENERATED SOLUTIONS:")
-                for sol in report.solutions:
+                for sol in sol_report.solutions:
                     val = val_map[sol.task_id]
                     print(f"  [{sol.task_id}] {sol.title}")
                     print(f"    Status:         {sol.status}")
@@ -1693,7 +1693,7 @@ def main(argv: list[str] | None = None) -> int:
         commit_target = getattr(args, "commit", None) or cfg.pinned_commits.get(repo_id, "")
 
         try:
-            engine = QualityValidationEngine(
+            val_engine = QualityValidationEngine(
                 workspace_root=cfg.workspace_root,
                 tasks_dir=tasks_dir,
                 intake_dir=intake_dir,
@@ -1740,28 +1740,28 @@ def main(argv: list[str] | None = None) -> int:
                     ]
                 )
 
-            report = engine.validate_all(task_filter=args.task, options=options)
-            write_validation_report_atomic(output_file, report, overwrite=True)
+            val_report = val_engine.validate_all(task_filter=args.task, options=options)
+            write_validation_report_atomic(output_file, val_report, overwrite=True)
             if not args.output and repo_id and commit_target:
                 isolated_file = (cfg.workspace_root / "validation" / repo_id / commit_target / "validation_report.json").resolve()
-                write_validation_report_atomic(isolated_file, report, overwrite=True)
+                write_validation_report_atomic(isolated_file, val_report, overwrite=True)
 
             if args.json:
-                print(serialize_validation_json(report.to_dict()))
+                print(serialize_validation_json(val_report.to_dict()))
             else:
                 print("============================================================")
-                print(f"QUALITY VALIDATION ORCHESTRATION: {report.summary['overall_status']}")
+                print(f"QUALITY VALIDATION ORCHESTRATION: {val_report.summary['overall_status']}")
                 print("============================================================")
-                print(f"Report ID:          {report.report_id}")
-                print(f"Engine Version:     v{report.engine_version}")
-                print(f"Harbor Version:     {report.harbor_version}")
-                print(f"Tasks Evaluated:    {report.summary['total_tasks_evaluated']}")
-                print(f"Passed Tasks:       {report.summary['passed_tasks_count']}")
-                print(f"Failed Tasks:       {report.summary['failed_tasks_count']}")
+                print(f"Report ID:          {val_report.report_id}")
+                print(f"Engine Version:     v{val_report.engine_version}")
+                print(f"Harbor Version:     {val_report.harbor_version}")
+                print(f"Tasks Evaluated:    {val_report.summary['total_tasks_evaluated']}")
+                print(f"Passed Tasks:       {val_report.summary['passed_tasks_count']}")
+                print(f"Failed Tasks:       {val_report.summary['failed_tasks_count']}")
                 print(f"Report File:        {output_file}")
                 print("============================================================")
                 print("TASK RESULTS:")
-                for task_res in report.task_results:
+                for task_res in val_report.task_results:
                     manifest = task_res.task_manifest
                     print(f"  [{manifest.task_name}] {task_res.overall_state.value}")
                     print(f"    Directory:      {manifest.task_id}")
@@ -1776,7 +1776,7 @@ def main(argv: list[str] | None = None) -> int:
                             print(f"        Failure: {gr.failure_message}")
                 print("============================================================")
 
-            return 0 if report.summary["failed_tasks_count"] == 0 else 1
+            return 0 if val_report.summary["failed_tasks_count"] == 0 else 1
         except TaskFactoryError as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
             return 1
@@ -1808,11 +1808,11 @@ def main(argv: list[str] | None = None) -> int:
             build_image=bool(getattr(args, "build_image", False)),
             base_commit=commit_target,
         )
-        report, private_traces = harness.run()
+        cert_report, private_traces = harness.run()
         out_dir = (
             Path(args.output_dir).resolve()
             if getattr(args, "output_dir", None)
-            else (cfg.workspace_root / "validation" / "g4_certification" / report.cert_run_id).resolve()
+            else (cfg.workspace_root / "validation" / "g4_certification" / cert_report.cert_run_id).resolve()
         )
         priv_dir = (
             Path(args.private_dir).resolve()
@@ -1820,28 +1820,28 @@ def main(argv: list[str] | None = None) -> int:
             else (cfg.workspace_root / "validation" / "private" / "g4_certification").resolve()
         )
         json_path, md_path, priv_path = write_certification_reports(
-            report,
+            cert_report,
             private_traces,
             output_dir=out_dir,
             private_dir=priv_dir,
         )
         if args.json:
-            print(serialize_validation_json(report.to_dict()))
+            print(serialize_validation_json(cert_report.to_dict()))
         else:
-            print(f"G4 LINUX DOCKER CERTIFICATION: {report.status.value}")
-            print(f"  Run ID:             {report.cert_run_id}")
-            print(f"  Execution Mode:     {report.execution_mode}")
-            print(f"  Live Certified:     {report.live_certification_verified}")
+            print(f"G4 LINUX DOCKER CERTIFICATION: {cert_report.status.value}")
+            print(f"  Run ID:             {cert_report.cert_run_id}")
+            print(f"  Execution Mode:     {cert_report.execution_mode}")
+            print(f"  Live Certified:     {cert_report.live_certification_verified}")
             print(f"  Public JSON:        {json_path}")
             print(f"  Summary Markdown:   {md_path}")
             print(f"  Private Trace JSON: {priv_path}")
-            if report.failure_diagnostics:
+            if cert_report.failure_diagnostics:
                 print("  Diagnostics:")
-                for diag in report.failure_diagnostics:
+                for diag in cert_report.failure_diagnostics:
                     print(f"    - {diag}")
-        if report.status == CertificationStatus.PASS and report.live_certification_verified:
+        if cert_report.status == CertificationStatus.PASS and cert_report.live_certification_verified:
             return 0
-        if report.status == CertificationStatus.BLOCKED:
+        if cert_report.status == CertificationStatus.BLOCKED:
             return 2
         return 1
 

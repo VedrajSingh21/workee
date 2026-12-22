@@ -19,14 +19,12 @@ import platform
 import re
 import shutil
 import subprocess
-import tempfile
 import time
 import uuid
-from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from task_factory.git import run_git
 
@@ -781,7 +779,7 @@ class G4CertificationHarness:
                 container_reclaim=runner.reclaim_container_owned_temp_dir,
             ) as e2e_root:
                 mini_intake, mini_task, mini_sha = _create_mini_click_cert_fixture(e2e_root)
-                manifest = TaskPackageManifest(
+                e2e_manifest = TaskPackageManifest(
                     task_id=mini_task.name,
                     task_dir=str(mini_task),
                     task_name="click/cert-probe",
@@ -810,7 +808,7 @@ class G4CertificationHarness:
 
                 ctx = TaskValidationContext(
                     task_dir=mini_task,
-                    task_manifest=manifest,
+                    task_manifest=e2e_manifest,
                     intake_dir=mini_intake,
                     workspace_root=e2e_root,
                     python_bin="python",
