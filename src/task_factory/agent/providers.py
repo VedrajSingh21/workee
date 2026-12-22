@@ -1807,16 +1807,19 @@ class GeminiProvider(BaseLanguageModelProvider):
             ) from None
 
 
-class GitHubModelsProvider(BaseLanguageModelProvider):
+class OpenAICompatibleProvider(BaseLanguageModelProvider):
     """
-    Official GitHub Models REST API provider (OpenAI-compatible endpoint).
-
-    Authenticates via `GITHUB_TOKEN` (with `models:read` scope) or explicit `api_key`.
-    Uses Python's standard library `urllib.request` with strict token redaction.
+    Shared OpenAI-compatible REST API provider using stdlib `urllib.request`.
+    Powers GitHub Models, OpenAI, OpenRouter, and local Ollama.
     """
 
-    DEFAULT_ENDPOINT = "https://models.github.ai/inference/chat/completions"
-    DEFAULT_MODEL = "openai/gpt-4o-mini"
+    PROVIDER_LABEL = "OpenAI-Compatible"
+    DEFAULT_ENDPOINT = "https://api.openai.com/v1/chat/completions"
+    DEFAULT_MODEL = "gpt-4o-mini"
+    API_KEY_ENV = "OPENAI_API_KEY"
+    MODEL_ENV = "WORKEE_OPENAI_MODEL"
+    ENDPOINT_ENV = "WORKEE_OPENAI_URL"
+    REQUIRE_API_KEY = True
 
     def __init__(
         self,
@@ -1825,18 +1828,18 @@ class GitHubModelsProvider(BaseLanguageModelProvider):
         endpoint_url: Optional[str] = None,
         timeout_seconds: float = 60.0,
     ) -> None:
-        token = (api_key or os.environ.get("GITHUB_TOKEN") or "").strip()
-        if not token:
+        token = (api_key or os.environ.get(self.API_KEY_ENV) or "").strip()
+        if self.REQUIRE_API_KEY and not token:
             raise ProviderError(
-                "GitHub Models / Copilot provider requires GITHUB_TOKEN (with models:read scope) or --api-key."
+                f"{self.PROVIDER_LABEL} provider requires {self.API_KEY_ENV} or --api-key."
             )
-        self._token = token
-        self.model_name = (model_name or os.environ.get("WORKEE_GITHUB_MODEL") or self.DEFAULT_MODEL).strip()
-        self.endpoint_url = (endpoint_url or os.environ.get("WORKEE_GITHUB_MODELS_URL") or self.DEFAULT_ENDPOINT).strip()
+        self._token = token or "local"
+        self.model_name = (model_name or os.environ.get(self.MODEL_ENV) or self.DEFAULT_MODEL).strip()
+        self.endpoint_url = (endpoint_url or os.environ.get(self.ENDPOINT_ENV) or self.DEFAULT_ENDPOINT).strip()
         self.timeout_seconds = timeout_seconds
 
     def _redact(self, text: str) -> str:
-        return text.replace(self._token, "[REDACTED]") if self._token else text
+        return text.replace(self._token, "[REDACTED]") if self._token and self._token != "local" else text
 
     def generate_chat_response(
         self,
@@ -1949,6 +1952,67 @@ class GitHubModelsProvider(BaseLanguageModelProvider):
         )
 
 
+class GitHubModelsProvider(OpenAICompatibleProvider):
+    """GitHub Models / Copilot REST API provider (`GITHUB_TOKEN` with `models:read`)."""
+
+    PROVIDER_LABEL = "GitHub Models / Copilot"
+    DEFAULT_ENDPOINT = "https://models.github.ai/inference/chat/completions"
+    DEFAULT_MODEL = "openai/gpt-4o-mini"
+    API_KEY_ENV = "GITHUB_TOKEN"
+    MODEL_ENV = "WORKEE_GITHUB_MODEL"
+    ENDPOINT_ENV = "WORKEE_GITHUB_MODELS_URL"
+
+
+class OpenAIProvider(OpenAICompatibleProvider):
+    """Official OpenAI Chat Completions provider (`OPENAI_API_KEY`)."""
+
+    PROVIDER_LABEL = "OpenAI"
+    DEFAULT_ENDPOINT = "https://api.openai.com/v1/chat/completions"
+    DEFAULT_MODEL = "gpt-4o-mini"
+    API_KEY_ENV = "OPENAI_API_KEY"
+    MODEL_ENV = "WORKEE_OPENAI_MODEL"
+    ENDPOINT_ENV = "WORKEE_OPENAI_URL"
+
+
+class OpenRouterProvider(OpenAICompatibleProvider):
+    """OpenRouter multi-model REST provider (`OPENROUTER_API_KEY`)."""
+
+    PROVIDER_LABEL = "OpenRouter"
+    DEFAULT_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
+    DEFAULT_MODEL = "openai/gpt-4o-mini"
+    API_KEY_ENV = "OPENROUTER_API_KEY"
+    MODEL_ENV = "WORKEE_OPENROUTER_MODEL"
+    ENDPOINT_ENV = "WORKEE_OPENROUTER_URL"
+
+
+class OllamaProvider(OpenAICompatibleProvider):
+    """Local Ollama OpenAI-compatible provider (no API key required)."""
+
+    PROVIDER_LABEL = "Ollama (Local)"
+    DEFAULT_ENDPOINT = "http://localhost:11434/v1/chat/completions"
+    DEFAULT_MODEL = "llama3.2"
+    API_KEY_ENV = "OLLAMA_API_KEY"
+    MODEL_ENV = "OLLAMA_MODEL"
+    ENDPOINT_ENV = "OLLAMA_HOST_URL"
+    REQUIRE_API_KEY = False
+
+    def __init__(
+        self,
+        api_key: Optional[str] = None,
+        model_name: Optional[str] = None,
+        endpoint_url: Optional[str] = None,
+        timeout_seconds: float = 120.0,
+    ) -> None:
+        host = os.environ.get("OLLAMA_HOST", "").strip().rstrip("/")
+        resolved_ep = endpoint_url or (f"{host}/v1/chat/completions" if host else None)
+        super().__init__(
+            api_key=api_key or "ollama",
+            model_name=model_name,
+            endpoint_url=resolved_ep,
+            timeout_seconds=timeout_seconds,
+        )
+
+
 def get_provider(
     provider_name: str = "gemini",
     api_key: Optional[str] = None,
@@ -1962,6 +2026,12 @@ def get_provider(
         return GeminiProvider(api_key=api_key, model_name=model_name, api_version=api_version)
     elif p_name in ("github", "github-models", "copilot"):
         return GitHubModelsProvider(api_key=api_key, model_name=model_name)
+    elif p_name == "openai":
+        return OpenAIProvider(api_key=api_key, model_name=model_name)
+    elif p_name == "openrouter":
+        return OpenRouterProvider(api_key=api_key, model_name=model_name)
+    elif p_name in ("ollama", "local"):
+        return OllamaProvider(api_key=api_key, model_name=model_name)
     elif p_name in ("mock", "test"):
         return MockProvider(scripted_responses=mock_responses)
     else:

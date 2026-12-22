@@ -23,10 +23,12 @@ from task_factory.cli_handlers import (
     handle_help,
     handle_knowledge,
     handle_package,
+    handle_pr_review,
     handle_quality,
     handle_scan_or_explain,
     handle_setup,
     handle_tasks,
+    handle_team,
     handle_test_gen,
 )
 from task_factory.config import ConfigurationError, TaskFactoryConfig, load_config, validate_configuration
@@ -552,7 +554,7 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     chat_parser.add_argument(
         "--provider",
         default=default_provider,
-        choices=["mock", "gemini", "github", "copilot"],
+        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local"],
         help="Model provider to use (defaults to 'mock'; 'github'/'copilot' uses GITHUB_TOKEN, 'gemini' uses GEMINI_API_KEY)",
     )
     chat_parser.add_argument(
@@ -587,7 +589,7 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     agent_parser.add_argument(
         "--provider",
         default=default_provider,
-        choices=["mock", "gemini", "github", "copilot"],
+        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local"],
         help="Model provider to use (defaults to 'mock'; 'github'/'copilot' uses GITHUB_TOKEN, 'gemini' uses GEMINI_API_KEY)",
     )
     agent_parser.add_argument(
@@ -721,7 +723,7 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     )
     quality_parser.add_argument(
         "--provider",
-        choices=["mock", "gemini", "github", "copilot"],
+        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local"],
         default=None,
         help="Optional AI review provider (auto-detects GEMINI_API_KEY or GITHUB_TOKEN; default: mock/offline)",
     )
@@ -828,7 +830,7 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     )
     gaps_parser.add_argument(
         "--provider",
-        choices=["mock", "gemini", "github", "copilot"],
+        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local"],
         default=None,
         help="Optional AI provider (auto-detects GEMINI_API_KEY or GITHUB_TOKEN; default: mock/offline)",
     )
@@ -852,7 +854,7 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     )
     audience_parser.add_argument(
         "--provider",
-        choices=["mock", "gemini", "github", "copilot"],
+        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local"],
         default=None,
         help="Optional AI provider (auto-detects GEMINI_API_KEY or GITHUB_TOKEN; default: mock/offline)",
     )
@@ -876,7 +878,7 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     )
     cto_parser.add_argument(
         "--provider",
-        choices=["mock", "gemini", "github", "copilot"],
+        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local"],
         default=None,
         help="AI provider for CTO chat (auto-detects GEMINI_API_KEY or GITHUB_TOKEN; default: mock)",
     )
@@ -910,7 +912,7 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     )
     package_parser.add_argument(
         "--provider",
-        choices=["mock", "gemini", "github", "copilot"],
+        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local"],
         default=None,
         help="Optional AI provider (auto-detects GITHUB_TOKEN or GEMINI_API_KEY; default: mock)",
     )
@@ -929,7 +931,7 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     setup_parser.add_argument("--token", default=None, help="Access token to save securely")
     setup_parser.add_argument(
         "--backend",
-        choices=["copilot", "github", "gemini"],
+        choices=["copilot", "github", "gemini", "openai", "openrouter", "ollama"],
         default="copilot",
         help="Token type (auto-detected for Gemini 'AIza...' keys; default: copilot)",
     )
@@ -951,7 +953,7 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     fix_parser.add_argument("--yes", action="store_true", help="Approve applying the synthesized fix without interactive prompt")
     fix_parser.add_argument(
         "--provider",
-        choices=["mock", "gemini", "github", "copilot"],
+        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local"],
         default=None,
         help="Optional AI provider",
     )
@@ -960,6 +962,64 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     fix_parser.add_argument("--json", action="store_true", help="Output structured fix report as JSON")
     fix_parser.add_argument("--max-files", type=int, default=None, help="Max files to scan")
     fix_parser.add_argument("--max-depth", type=int, default=None, help="Max traversal depth")
+
+    # team subcommand (multi-agent CTO orchestrator)
+    team_parser = subparsers.add_parser(
+        "team",
+        help="Run specialized Architect, Auditor, Test Engineer, and Strategist agents on a target.",
+        description="Run specialized Architect, Auditor, Test Engineer, and Strategist agents on a target.",
+    )
+    team_parser.add_argument(
+        "target",
+        nargs="?",
+        default=".",
+        help="Local project directory or https://github.com/<owner>/<repo> URL (default: '.')",
+    )
+    team_parser.add_argument(
+        "--provider",
+        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local"],
+        default=None,
+        help="Optional AI provider",
+    )
+    team_parser.add_argument("--api-key", default=None, help="Optional API key")
+    team_parser.add_argument("--model", default=None, help="Optional model name")
+    team_parser.add_argument("--run-tests", action="store_true", help="Execute generated pytest suites")
+    team_parser.add_argument("--no-audience", action="store_true", help="Skip simulated audience evaluation")
+    team_parser.add_argument("--json", action="store_true", help="Output structured team report as JSON")
+    team_parser.add_argument("--max-files", type=int, default=None, help="Max files to scan")
+    team_parser.add_argument("--max-depth", type=int, default=None, help="Max traversal depth")
+
+    # pr-review subcommand (diff-scoped Pull Request reviewer)
+    pr_parser = subparsers.add_parser(
+        "pr-review",
+        help="Run diff-scoped AST, security, and quality review for a Pull Request.",
+        description="Run diff-scoped AST, security, and quality review for a Pull Request.",
+    )
+    pr_parser.add_argument(
+        "target",
+        nargs="?",
+        default=".",
+        help="Local git repository directory (default: '.')",
+    )
+    pr_parser.add_argument("--base-ref", default="origin/main", help="Git base ref (default: origin/main)")
+    pr_parser.add_argument("--head-ref", default="HEAD", help="Git head ref (default: HEAD)")
+    pr_parser.add_argument(
+        "--fail-on",
+        choices=["CRITICAL", "HIGH", "MEDIUM", "LOW"],
+        default=None,
+        help="Exit non-zero if changed-file findings meet or exceed this severity",
+    )
+    pr_parser.add_argument(
+        "--provider",
+        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local"],
+        default=None,
+        help="Optional AI provider",
+    )
+    pr_parser.add_argument("--api-key", default=None, help="Optional API key")
+    pr_parser.add_argument("--model", default=None, help="Optional model name")
+    pr_parser.add_argument("--json", action="store_true", help="Output structured PR review report as JSON")
+    pr_parser.add_argument("--max-files", type=int, default=None, help="Max files to scan")
+    pr_parser.add_argument("--max-depth", type=int, default=None, help="Max traversal depth")
 
     # help subcommand
     help_parser = subparsers.add_parser(
@@ -1055,6 +1115,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "fix":
         return handle_fix(args, cfg_path)
+
+    if args.command == "team":
+        return handle_team(args, cfg_path)
+
+    if args.command == "pr-review":
+        return handle_pr_review(args, cfg_path)
 
     # config validate handles its own multi-error collection and formatting
     if args.command == "config" and getattr(args, "config_action", None) == "validate":

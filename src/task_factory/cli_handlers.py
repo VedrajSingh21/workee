@@ -929,7 +929,7 @@ def handle_setup(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
     token = (getattr(args, "token", None) or "").strip()
     backend = (getattr(args, "backend", None) or "copilot").strip().lower()
 
-    if not token:
+    if not token and backend != "ollama":
         print("Workee AI CTO Setup (one-time configuration)")
         print("Paste your access token (input is hidden):")
         try:
@@ -941,12 +941,18 @@ def handle_setup(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
             print("\nSetup cancelled.")
             return 1
 
-    if not token:
+    if backend == "ollama":
+        model_name = (getattr(args, "model", None) or token or "llama3.2").strip()
+        path = save_credentials(ollama_model=model_name)
+    elif not token:
         print("ERROR: No token provided.", file=sys.stderr)
         return 1
-
-    if backend == "gemini" or token.startswith("AIza"):
+    elif backend == "gemini" or token.startswith("AIza"):
         path = save_credentials(gemini_api_key=token)
+    elif backend == "openai" or token.startswith("sk-proj-"):
+        path = save_credentials(openai_api_key=token)
+    elif backend == "openrouter" or token.startswith("sk-or-"):
+        path = save_credentials(openrouter_api_key=token)
     else:
         path = save_credentials(github_token=token)
 
@@ -1022,3 +1028,122 @@ def handle_fix(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
 
     print(json.dumps(report.to_dict(), indent=2) if args.json else format_fix_report(report))
     return 0 if report.status in ("APPLIED_AND_VERIFIED", "NO_FIXABLE_FINDINGS", "DECLINED") else 1
+
+
+def handle_team(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
+    """Handle `workee team [target]` (multi-agent CTO orchestrator)."""
+    from task_factory.agent.providers import ProviderError
+    from task_factory.intelligence import (
+        AgentTeamOrchestrator,
+        GitHubIngestError,
+        format_team_report,
+        resolve_quality_provider,
+    )
+
+    try:
+        local_cfg = load_workee_config(
+            config_path=cfg_path,
+            cli_overrides={
+                "max_files": getattr(args, "max_files", None),
+                "max_depth": getattr(args, "max_depth", None),
+                "provider": getattr(args, "provider", None),
+                "model": getattr(args, "model", None),
+            },
+        )
+    except ConfigurationError as exc:
+        print(f"CONFIGURATION ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    if local_cfg.max_scan_files < 1 or local_cfg.max_scan_depth < 1:
+        print("ERROR: --max-files and --max-depth must be positive integers.", file=sys.stderr)
+        return 1
+
+    effective_provider = resolve_quality_provider(
+        getattr(args, "provider", None),
+        getattr(args, "api_key", None),
+    )
+    orchestrator = AgentTeamOrchestrator()
+    try:
+        report = orchestrator.run(
+            args.target,
+            provider_name=effective_provider,
+            api_key=getattr(args, "api_key", None),
+            model_name=getattr(args, "model", None),
+            run_tests=bool(getattr(args, "run_tests", False)),
+            include_audience=not bool(getattr(args, "no_audience", False)),
+            max_files=local_cfg.max_scan_files,
+            max_depth=local_cfg.max_scan_depth,
+        )
+    except (
+        GitHubIngestError,
+        ProviderError,
+        ValueError,
+        FileNotFoundError,
+        NotADirectoryError,
+        PermissionError,
+        OSError,
+    ) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    print(json.dumps(report.to_dict(), indent=2) if args.json else format_team_report(report))
+    return 0
+
+
+def handle_pr_review(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
+    """Handle `workee pr-review [path]` (diff-scoped PR review)."""
+    from task_factory.agent.providers import ProviderError
+    from task_factory.intelligence import (
+        PRReviewEngine,
+        format_pr_review_markdown,
+        resolve_quality_provider,
+    )
+
+    try:
+        local_cfg = load_workee_config(
+            config_path=cfg_path,
+            cli_overrides={
+                "max_files": getattr(args, "max_files", None),
+                "max_depth": getattr(args, "max_depth", None),
+                "provider": getattr(args, "provider", None),
+                "model": getattr(args, "model", None),
+            },
+        )
+    except ConfigurationError as exc:
+        print(f"CONFIGURATION ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    if local_cfg.max_scan_files < 1 or local_cfg.max_scan_depth < 1:
+        print("ERROR: --max-files and --max-depth must be positive integers.", file=sys.stderr)
+        return 1
+
+    effective_provider = resolve_quality_provider(
+        getattr(args, "provider", None),
+        getattr(args, "api_key", None),
+    )
+    engine = PRReviewEngine()
+    try:
+        report = engine.review(
+            args.target,
+            base_ref=getattr(args, "base_ref", "origin/main"),
+            head_ref=getattr(args, "head_ref", "HEAD"),
+            provider_name=effective_provider,
+            api_key=getattr(args, "api_key", None),
+            model_name=getattr(args, "model", None),
+            fail_on_severity=getattr(args, "fail_on", None),
+            max_files=local_cfg.max_scan_files,
+            max_depth=local_cfg.max_scan_depth,
+        )
+    except (
+        ProviderError,
+        ValueError,
+        FileNotFoundError,
+        NotADirectoryError,
+        PermissionError,
+        OSError,
+    ) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    print(json.dumps(report.to_dict(), indent=2) if args.json else format_pr_review_markdown(report))
+    return 1 if report.should_fail else 0

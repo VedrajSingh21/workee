@@ -37,15 +37,25 @@ def resolve_quality_provider(
     """
     if explicit_provider:
         norm = explicit_provider.strip().lower()
-        return "github" if norm == "copilot" else norm
+        if norm == "copilot":
+            return "github"
+        if norm == "local":
+            return "ollama"
+        return norm
     from .credentials import hydrate_env_from_saved_credentials
     hydrate_env_from_saved_credentials()
     if api_key:
         return "gemini"
     if os.environ.get("GITHUB_TOKEN", "").strip():
         return "github"
+    if os.environ.get("OPENAI_API_KEY", "").strip():
+        return "openai"
+    if os.environ.get("OPENROUTER_API_KEY", "").strip():
+        return "openrouter"
     if os.environ.get("GEMINI_API_KEY", "").strip():
         return "gemini"
+    if os.environ.get("OLLAMA_MODEL", "").strip():
+        return "ollama"
     return "mock"
 
 

@@ -1,0 +1,30 @@
+name: 'Workee PR Review'
+description: 'Run Workee local-first AST, security, and quality PR review on changed files.'
+inputs:
+  target:
+    description: 'Repository path to review'
+    required: false
+    default: '.'
+  base-ref:
+    description: 'Git base ref for diff scoping'
+    required: false
+    default: 'origin/main'
+  fail-on:
+    description: 'Fail check if findings meet or exceed severity (CRITICAL, HIGH, MEDIUM, LOW)'
+    required: false
+    default: ''
+  provider:
+    description: 'Optional AI provider (mock, github, openai, openrouter, gemini, ollama)'
+    required: false
+    default: 'mock'
+runs:
+  using: 'composite'
+  steps:
+    - name: Run Workee PR Review
+      shell: bash
+      run: |
+        ARGS=(pr-review "${{ inputs.target }}" --base-ref "${{ inputs.base-ref }}" --provider "${{ inputs.provider }}")
+        if [ -n "${{ inputs.fail-on }}" ]; then
+          ARGS+=(--fail-on "${{ inputs.fail-on }}")
+        fi
+        python -m task_factory.cli "${ARGS[@]}"

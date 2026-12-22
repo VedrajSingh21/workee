@@ -43,15 +43,23 @@ def save_credentials(
     *,
     github_token: Optional[str] = None,
     gemini_api_key: Optional[str] = None,
+    openai_api_key: Optional[str] = None,
+    openrouter_api_key: Optional[str] = None,
+    ollama_model: Optional[str] = None,
 ) -> Path:
     """Persist provided credentials to the user-level Workee credentials file."""
     path = get_credentials_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     current = load_saved_credentials()
-    if github_token is not None and github_token.strip():
-        current["github_token"] = github_token.strip()
-    if gemini_api_key is not None and gemini_api_key.strip():
-        current["gemini_api_key"] = gemini_api_key.strip()
+    for key, val in (
+        ("github_token", github_token),
+        ("gemini_api_key", gemini_api_key),
+        ("openai_api_key", openai_api_key),
+        ("openrouter_api_key", openrouter_api_key),
+        ("ollama_model", ollama_model),
+    ):
+        if val is not None and val.strip():
+            current[key] = val.strip()
     path.write_text(json.dumps(current, indent=2) + "\n", encoding="utf-8")
     try:
         os.chmod(path, 0o600)
@@ -64,10 +72,15 @@ def clear_saved_credentials() -> bool:
     """Remove saved user-level Workee credentials file and matching hydrated env vars."""
     path = get_credentials_path()
     creds = load_saved_credentials()
-    if creds.get("github_token") and os.environ.get("GITHUB_TOKEN") == creds["github_token"]:
-        os.environ.pop("GITHUB_TOKEN", None)
-    if creds.get("gemini_api_key") and os.environ.get("GEMINI_API_KEY") == creds["gemini_api_key"]:
-        os.environ.pop("GEMINI_API_KEY", None)
+    for key, env_var in (
+        ("github_token", "GITHUB_TOKEN"),
+        ("gemini_api_key", "GEMINI_API_KEY"),
+        ("openai_api_key", "OPENAI_API_KEY"),
+        ("openrouter_api_key", "OPENROUTER_API_KEY"),
+        ("ollama_model", "OLLAMA_MODEL"),
+    ):
+        if creds.get(key) and os.environ.get(env_var) == creds[key]:
+            os.environ.pop(env_var, None)
     if path.exists():
         path.unlink()
         return True
@@ -75,9 +88,14 @@ def clear_saved_credentials() -> bool:
 
 
 def hydrate_env_from_saved_credentials() -> None:
-    """Populate GITHUB_TOKEN / GEMINI_API_KEY in os.environ if unset and saved."""
+    """Populate provider env vars in os.environ if unset and saved."""
     creds = load_saved_credentials()
-    if not os.environ.get("GITHUB_TOKEN", "").strip() and creds.get("github_token"):
-        os.environ["GITHUB_TOKEN"] = creds["github_token"]
-    if not os.environ.get("GEMINI_API_KEY", "").strip() and creds.get("gemini_api_key"):
-        os.environ["GEMINI_API_KEY"] = creds["gemini_api_key"]
+    for key, env_var in (
+        ("github_token", "GITHUB_TOKEN"),
+        ("gemini_api_key", "GEMINI_API_KEY"),
+        ("openai_api_key", "OPENAI_API_KEY"),
+        ("openrouter_api_key", "OPENROUTER_API_KEY"),
+        ("ollama_model", "OLLAMA_MODEL"),
+    ):
+        if not os.environ.get(env_var, "").strip() and creds.get(key):
+            os.environ[env_var] = creds[key]

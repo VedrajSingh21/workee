@@ -58,6 +58,9 @@ Workee is evolving from its original **Coding Task Factory** foundation (`src/ta
 - **AI-Simulated Audience (`workee audience [target]`):** Generates target user personas to evaluate UX, confusing workflows, and adoption barriers (always labeled `[SIMULATED]`, distinct from real user research).
 - **Conversational AI CTO (`workee cto [target]`, `workee`, `workee chat`):** `workee cto [target]` pre-scans a local folder or GitHub URL once, prints an executive CTO Brief, and opens an interactive CTO chat with cached project/quality/gap context (auto-detects `GITHUB_TOKEN` for Copilot/GitHub Models or `GEMINI_API_KEY`; falls back to offline `MockProvider`). Enforces workspace path confinement, secret redaction, prompt-injection sanitization, `[y/N]` confirmation for mutations, and zero unrestricted shell execution.
 - **Reproducible Task Packages (`workee package [target]`):** Emits a complete, reproducible development task package (`instruction.md`, `task.toml`, `solution/`, `tests/`, `environment/`, `provenance.json`) from prioritized quality findings or technical gaps without modifying the target repository.
+- **Multi-Agent CTO Team (`workee team [target]`):** Orchestrates specialized Architect, Security & Quality, Test Engineer, and Product/Gap agents in parallel to produce a unified CTO action plan.
+- **GitHub PR Review Mode (`workee pr-review [path]` + `.github/actions/workee-pr-review`):** Audits only files changed in a PR diff (`--base-ref`, `--fail-on`) and outputs a GitHub-ready Markdown review comment.
+- **Model-Agnostic BYOK + Local LLMs (`workee setup`):** Supports `github`/`copilot` (`GITHUB_TOKEN`), `openai` (`OPENAI_API_KEY`), `openrouter` (`OPENROUTER_API_KEY`), `gemini` (`GEMINI_API_KEY`), and local `ollama` (`http://localhost:11434/v1`), with offline static fallback.
 - **Local Workspace & Python AST Indexing (`agent/repo_intelligence.py`, `analyzers/python_ast.py`):** Scans any local Git/Python workspace, parses `.py` ASTs without code execution, extracts symbols/signatures/docstrings, and surfaces initial improvement findings.
 - **Layered Knowledge & Hybrid Retrieval (`agent/knowledge*.py`, `agent/retrieval.py`):** 6-layer persistent knowledge store with epistemic status tracking (`CONFIRMED`, `INFERRED`, `UNKNOWN`).
 - **Python Diff-Scoped Mutation & Failure Taxonomy (`validation/mutation.py`, `validation/taxonomy.py`):** AST mutation engine and 4-way pytest failure classifier.
@@ -105,6 +108,12 @@ workee setup
 
 # Permission-gated surgical fix + pytest verification on a local repo
 workee fix .
+
+# Run Multi-Agent CTO Team audit (Architect + Security + Test + Product agents)
+workee team .
+
+# Run diff-scoped Pull Request review
+workee pr-review . --base-ref origin/main --fail-on CRITICAL
 
 # Launch Conversational AI CTO pre-loaded with a local repo or GitHub URL
 workee cto .

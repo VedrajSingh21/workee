@@ -62,6 +62,17 @@ from .packager import (
     TaskPackageResult,
     format_package_report,
 )
+from .pr_reviewer import (
+    PRReviewEngine,
+    PRReviewReport,
+    format_pr_review_markdown,
+)
+from .team import (
+    AgentRoleSummary,
+    AgentTeamOrchestrator,
+    TeamReport,
+    format_team_report,
+)
 from .fixer import (
     AgenticFixEngine,
     FixSessionReport,
@@ -69,6 +80,8 @@ from .fixer import (
 )
 
 __all__ = [
+    "AgentRoleSummary",
+    "AgentTeamOrchestrator",
     "AgenticFixEngine",
     "BaseLanguageAnalyzer",
     "CodeQualityAnalyzer",
@@ -90,6 +103,8 @@ __all__ = [
     "LanguageStats",
     "LocalTestGenerator",
     "ModuleAnalysisSummary",
+    "PRReviewEngine",
+    "PRReviewReport",
     "ProjectExplainer",
     "ProjectExplanationReport",
     "ProjectMetadata",
@@ -104,6 +119,7 @@ __all__ = [
     "SuggestedPatch",
     "TaskPackageBuilder",
     "TaskPackageResult",
+    "TeamReport",
     "TechDetector",
     "TechnicalGap",
     "TechnologyDetection",
@@ -117,9 +133,11 @@ __all__ = [
     "format_fix_report",
     "format_gaps_report",
     "format_package_report",
+    "format_pr_review_markdown",
     "format_quality_markdown",
     "format_quality_report",
     "format_scan_report",
+    "format_team_report",
     "format_test_gen_report",
     "get_language_analyzer",
     "is_github_url",
