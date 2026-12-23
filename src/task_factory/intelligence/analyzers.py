@@ -17,6 +17,9 @@ from task_factory.analyzers.python_ast import PythonASTParser
 
 from .go_ast import GoASTParser
 from .js_ast import JSASTParser
+from .java_ast import JavaASTParser
+from .rust_ast import RustASTParser
+from .structural_ast import StructuralParser
 from .models import ModuleAnalysisSummary
 
 DEFAULT_MAX_ANALYZED_MODULES = 300
@@ -184,11 +187,48 @@ class JSTSLanguageAnalyzer(BaseLanguageAnalyzer):
         return summaries
 
 
+class _StructuralLanguageAnalyzer(BaseLanguageAnalyzer):
+    parser_type: type[StructuralParser]
+
+    def __init__(self, max_modules: int = DEFAULT_MAX_ANALYZED_MODULES) -> None:
+        self.max_modules = max(1, max_modules)
+        self._parser = self.parser_type()
+
+    def analyze_files(self, root: Path, rel_paths: List[str]) -> List[ModuleAnalysisSummary]:
+        summaries: List[ModuleAnalysisSummary] = []
+        for rel_posix in rel_paths[: self.max_modules]:
+            mod_name = str(Path(rel_posix).with_suffix("")).replace("/", ".").replace("\\", ".")
+            inv = self._parser.parse_file(root / rel_posix, rel_posix, mod_name)
+            summaries.append(
+                ModuleAnalysisSummary(
+                    rel_path=inv.file_path, module_name=inv.module_name,
+                    language=self.language, line_count=inv.line_count,
+                    parsing_status=inv.parsing_status, imports=inv.imports,
+                    classes=inv.types, functions=inv.functions,
+                    has_main_guard=False, syntax_error=inv.syntax_error,
+                    function_signatures=inv.function_signatures,
+                )
+            )
+        return summaries
+
+
+class RustLanguageAnalyzer(_StructuralLanguageAnalyzer):
+    language = "Rust"
+    parser_type = RustASTParser
+
+
+class JavaLanguageAnalyzer(_StructuralLanguageAnalyzer):
+    language = "Java"
+    parser_type = JavaASTParser
+
+
 _ANALYZER_REGISTRY: Dict[str, type[BaseLanguageAnalyzer]] = {
     "Python": PythonLanguageAnalyzer,
     "JavaScript": JSTSLanguageAnalyzer,
     "TypeScript": JSTSLanguageAnalyzer,
     "Go": GoLanguageAnalyzer,
+    "Rust": RustLanguageAnalyzer,
+    "Java": JavaLanguageAnalyzer,
 }
 
 

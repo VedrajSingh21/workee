@@ -172,6 +172,7 @@ class ModuleAnalysisSummary:
     functions: List[str] = field(default_factory=list)
     has_main_guard: bool = False
     syntax_error: Optional[str] = None
+    function_signatures: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)

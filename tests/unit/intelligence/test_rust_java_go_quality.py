@@ -1,0 +1,105 @@
+from pathlib import Path
+
+from task_factory.intelligence import ProjectScanner
+from task_factory.intelligence.analyzers import get_language_analyzer
+from task_factory.intelligence.java_ast import JavaASTParser
+from task_factory.intelligence.quality import CodeQualityAnalyzer
+from task_factory.intelligence.rust_ast import RustASTParser
+
+
+def test_rust_inventory(tmp_path: Path) -> None:
+    source = '''
+use std::{io, fs};
+pub use crate::utils as helper;
+// fn ignored() {}
+/* nested /* fn phantom() {} */ struct Ghost; */
+pub struct Item<'a> { name: &'a str }
+enum Kind { A, B }
+trait Render { fn draw(&self); }
+impl<'a> Item<'a> {
+    pub fn make(name: &'a str) -> Self { Self { name } }
+}
+fn main() {
+    let text = r#"struct Hidden; fn fake() { }"#;
+    let letter = 'x';
+}
+'''
+    (tmp_path / "main.rs").write_text(source, encoding="utf-8")
+    inv = RustASTParser().parse_file(tmp_path / "main.rs", "main.rs", "main")
+    assert inv.parsing_status == "SUCCESS"
+    assert inv.imports == ["std::{io,fs}", "crate::utils as helper"]
+    assert inv.types == ["Item", "Kind", "Render"]
+    assert inv.functions == ["draw", "make", "main"]
+    assert "fn make(name: &'a str)" in inv.function_signatures
+    analyzer = get_language_analyzer("Rust")
+    assert analyzer is not None
+    assert analyzer.analyze_files(tmp_path, ["main.rs"])[0].functions == inv.functions
+
+
+def test_java_inventory(tmp_path: Path) -> None:
+    source = '''
+package demo;
+import java.util.List;
+import static java.util.Collections.emptyList;
+interface Runner { void run(); }
+public class Demo {
+    Demo() {}
+    private final String text = "class Fake {} void nope() {}";
+    // void hidden() {}
+    @Override
+    public <T> List<T> values(T value) throws Exception {
+        helper();
+        if (value == null) { return emptyList(); }
+        return List.of(value);
+    }
+    private void helper() {}
+    static class Nested { public void work() {} }
+}
+'''
+    (tmp_path / "Demo.java").write_text(source, encoding="utf-8")
+    inv = JavaASTParser().parse_source(source, "Demo.java", "Demo")
+    assert inv.parsing_status == "SUCCESS"
+    assert inv.imports == ["java.util.List", "static java.util.Collections.emptyList"]
+    assert inv.types == ["Runner", "Demo", "Nested"]
+    assert inv.functions == ["run", "Demo", "values", "helper", "work"]
+    assert "values(T value)" in inv.function_signatures
+    report = ProjectScanner().scan(tmp_path)
+    assert any(lang.language == "Java" and lang.ast_supported for lang in report.technologies.languages)
+    assert report.modules[0].classes == inv.types
+
+
+def test_structural_parser_limits_and_syntax(tmp_path: Path) -> None:
+    for parser, extension in [(RustASTParser(), "rs"), (JavaASTParser(), "java")]:
+        path = tmp_path / f"file.{extension}"
+        assert parser.parse_file(path, path.name, "file").parsing_status == "READ_ERROR"
+        path.write_text("struct Bad {", encoding="utf-8")
+        assert parser.parse_file(path, path.name, "file").parsing_status == "SYNTAX_ERROR"
+        parser.max_file_size = 1
+        assert parser.parse_file(path, path.name, "file").parsing_status == "SKIPPED_TOO_LARGE"
+
+
+def test_go_quality_report(tmp_path: Path) -> None:
+    source = '''package main
+import ("os"; "os/exec")
+func main() {
+    exec.Command("sh", "-c", input)
+    exec.Command("git", "status")
+    f, _ := os.Open("test.txt")
+    _ = os.Remove("test.txt")
+    _, err := os.Open("test.txt")
+    _ = count()
+    // exec.Command("bash", "-c", input)
+    fmt.Println(`exec.Command("sh", "-c", input)`)
+}
+'''
+    path = tmp_path / "main.go"
+    path.write_text(source + "\n" * 501, encoding="utf-8")
+    (tmp_path / "other.java").write_text("class C {}", encoding="utf-8")
+    scan = ProjectScanner().scan(tmp_path)
+    quality = CodeQualityAnalyzer().analyze(tmp_path, scan, suggest_fixes=False)
+    go_findings = [finding for finding in quality.findings if finding.file_path == "main.go"]
+    assert [f.line_start for f in go_findings if f.category == "security"] == [4]
+    assert [f.line_start for f in go_findings if f.category == "error_handling"] == [6, 7]
+    assert any("Oversized Go module" in f.title for f in go_findings)
+    assert not any("Python" in f.title or "Python source" in f.evidence for f in quality.findings)
+    assert path.read_text(encoding="utf-8") == source + "\n" * 501

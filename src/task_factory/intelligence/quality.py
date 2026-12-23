@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from task_factory.agent.knowledge_models import redact_secrets_in_text
 
+from .go_analyzer import analyze_go_quality
 from .js_analyzer import analyze_js_ts_quality
 from .llm_reviewer import LLMCodeQualityReviewer
 from .models import ProjectScanReport
@@ -204,6 +205,7 @@ class CodeQualityAnalyzer:
         unusual = self._detect_unusual_files(root, scan_report)
         findings = self._analyze_python_ast_quality(root, scan_report)
         findings.extend(analyze_js_ts_quality(root, scan_report, QualityFinding))
+        findings.extend(analyze_go_quality(root, scan_report, QualityFinding))
 
         llm_status = "SKIPPED_OFFLINE (deterministic checks only; set GITHUB_TOKEN or GEMINI_API_KEY for AI review)"
         llm_patches: List[SuggestedPatch] = []
@@ -373,7 +375,8 @@ class CodeQualityAnalyzer:
         findings: List[QualityFinding] = []
         source_modules = [
             m for m in scan_report.modules
-            if not any(part in {"tests", "test"} for part in Path(m.rel_path).parts)
+            if m.language == "Python"
+            and not any(part in {"tests", "test"} for part in Path(m.rel_path).parts)
             and not Path(m.rel_path).name.startswith("test_")
         ]
 
@@ -394,6 +397,8 @@ class CodeQualityAnalyzer:
             )
 
         for mod in scan_report.modules:
+            if mod.language != "Python":
+                continue
             if mod.parsing_status == "SYNTAX_ERROR":
                 findings.append(
                     QualityFinding(
