@@ -38,7 +38,20 @@ class JavaASTParser(StructuralParser):
                 prefix = tokens[member_start:idx - 1]
                 if not re.fullmatch(_IDENT, name) or name in _CONTROL or (not prefix and name not in types):
                     continue
-                if (prefix and prefix[-1] in {".", "=", "@", "new", "return"}) or "=" in prefix:
+                if prefix and prefix[-1] in {".", "=", "@", "new", "return"}:
+                    continue
+                # A top-level assignment means a field initializer, but a named
+                # annotation argument (e.g. @Route(path="/")) is not one.
+                annotation_depth = 0
+                assignment = False
+                for preceding in prefix:
+                    if preceding == "(":
+                        annotation_depth += 1
+                    elif preceding == ")":
+                        annotation_depth -= 1
+                    elif preceding == "=" and annotation_depth == 0:
+                        assignment = True
+                if assignment:
                     continue
                 # Ignore annotation argument lists; method declarations end with a body,
                 # a semicolon, or a throws clause after their parameter list.

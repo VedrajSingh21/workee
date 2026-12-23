@@ -63,8 +63,11 @@ def analyze_go_quality(root: Path, scan_report: ProjectScanReport, finding_cls: 
         code, error = mask_noncode(source, "Go")
         if error:
             continue
+        # Preserve command argument literals while blanking comments, but find
+        # call sites in fully masked code so quoted example code is ignored.
+        comment_free, _ = mask_noncode(source, "Go", preserve_literals=True)
         for match in _EXEC_RE.finditer(code):
-            if _SHELL_RE.match(source, match.end()):
+            if _SHELL_RE.match(comment_free, match.end()):
                 line = code.count("\n", 0, match.start()) + 1
                 add("HIGH", "security", "Go shell command invocation via exec.Command",
                     "An explicit shell interpreter and command flag are passed to exec.Command; review command construction.",

@@ -1,4 +1,4 @@
-"""Structural Rust inventory: use paths, named types, and fn declarations."""
+"""Structural Rust inventory: use paths, named types, aliases, unions, and fn declarations."""
 from __future__ import annotations
 
 import re
@@ -14,7 +14,7 @@ class RustASTParser(StructuralParser):
             re.sub(r"\s*([,:{}])\s*", r"\1", " ".join(match.split()))
             for match in re.findall(r"\buse\s+([\w:\s{},*]+);", code)
         ]
-        types = re.findall(r"\b(?:struct|enum|trait)\s+((?:r#)?[A-Za-z_]\w*)", code)
+        types = re.findall(r"\b(?:struct|enum|trait|type|union)\s+((?:r#)?[A-Za-z_]\w*)", code)
         functions: list[str] = []
         signatures: list[str] = []
         for match in re.finditer(r"\bfn\s+((?:r#)?[A-Za-z_]\w*)\s*(?=<|\()", code):

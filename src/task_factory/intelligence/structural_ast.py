@@ -11,8 +11,10 @@ _RUST_RAW = re.compile(r'(?:br|cr|r)(#*)"')
 _RUST_LIFETIME = re.compile(r"'[A-Za-z_][\w]*(?![\w'])")
 
 
-def mask_noncode(source: str, language: str) -> tuple[str, Optional[str]]:
-    """Blank comments/literals while keeping original offsets and newlines.
+def mask_noncode(
+    source: str, language: str, *, preserve_literals: bool = False
+) -> tuple[str, Optional[str]]:
+    """Blank comments and optionally literals, keeping original offsets and newlines.
 
     Rust block comments can nest; Rust lifetime labels are not char literals.
     Java text blocks and Rust raw strings are handled explicitly.
@@ -22,6 +24,7 @@ def mask_noncode(source: str, language: str) -> tuple[str, Optional[str]]:
     n = len(source)
     while i < n:
         end = i
+        literal = False
         if source.startswith("//", i):
             newline = source.find("\n", i)
             end = n if newline < 0 else newline
@@ -42,12 +45,14 @@ def mask_noncode(source: str, language: str) -> tuple[str, Optional[str]]:
         else:
             raw = _RUST_RAW.match(source, i) if language == "Rust" and source[i] in "bcr" and (i == 0 or not (source[i-1].isalnum() or source[i-1] == "_")) else None
             if raw:
+                literal = True
                 closing = '"' + raw[1]
                 last = source.find(closing, raw.end())
                 if last < 0:
                     return "".join(out), "Unterminated raw string"
                 end = last + len(closing)
             elif language == "Java" and source.startswith('"""', i):
+                literal = True
                 last = source.find('"""', i + 3)
                 while last >= 0 and last > 0 and source[last - 1] == "\\":
                     last = source.find('"""', last + 3)
@@ -55,6 +60,7 @@ def mask_noncode(source: str, language: str) -> tuple[str, Optional[str]]:
                     return "".join(out), "Unterminated text block"
                 end = last + 3
             elif source[i] in "\"'" or (language == "Go" and source[i] == "`"):
+                literal = True
                 quote = source[i]
                 if language == "Rust" and quote == "'" and _RUST_LIFETIME.match(source, i):
                     i += 1
@@ -73,9 +79,10 @@ def mask_noncode(source: str, language: str) -> tuple[str, Optional[str]]:
                 if end > n:
                     return "".join(out), "Unterminated literal"
         if end > i:
-            for j in range(i, end):
-                if out[j] != "\n":
-                    out[j] = " "
+            if not (literal and preserve_literals):
+                for j in range(i, end):
+                    if out[j] != "\n":
+                        out[j] = " "
             i = end
         else:
             i += 1

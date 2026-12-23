@@ -103,3 +103,54 @@ func main() {
     assert any("Oversized Go module" in f.title for f in go_findings)
     assert not any("Python" in f.title or "Python source" in f.evidence for f in quality.findings)
     assert path.read_text(encoding="utf-8") == source + "\n" * 501
+
+
+def test_rust_type_alias_and_union() -> None:
+    source = """
+type Id = u64;
+pub union Word { value: u32, bytes: [u8; 4] }
+// type Fake = usize;
+"""
+    inv = RustASTParser().parse_source(source, "types.rs", "types")
+    assert inv.parsing_status == "SUCCESS"
+    assert inv.types == ["Id", "Word"]
+
+
+def test_java_annotations_with_named_arguments() -> None:
+    source = """
+class Controller {
+    @RequestMapping(path="/items", method=RequestMethod.GET)
+    public List<Item> items() { return List.of(); }
+    @pkg.Route(path="/foo", nested=@Meta(value=1))
+    public void foo() {}
+    private final Object field = factory();
+}
+"""
+    inv = JavaASTParser().parse_source(source, "Controller.java", "Controller")
+    assert inv.parsing_status == "SUCCESS"
+    assert inv.functions == ["items", "foo"]
+    assert inv.function_signatures == ["items()", "foo()"]
+
+
+def test_go_shell_command_comments(tmp_path: Path) -> None:
+    source = """package main
+import "os/exec"
+func main() {
+    exec.Command(
+        // explicit shell interpreter
+        "sh",
+        /* command flag */ "-c", input,
+    )
+    exec.Command(/* comment */ "bash", // comment
+        "-c", input)
+    exec.Command(/* comment */ "git", "status")
+    _ = `exec.Command(/* comment */ "sh", "-c", input)`
+    // exec.Command(/* comment */ "sh", "-c", input)
+}
+"""
+    (tmp_path / "main.go").write_text(source, encoding="utf-8")
+    report = CodeQualityAnalyzer().analyze(
+        tmp_path, ProjectScanner().scan(tmp_path), suggest_fixes=False,
+    )
+    findings = [finding for finding in report.findings if finding.category == "security"]
+    assert [finding.line_start for finding in findings] == [4, 9]
