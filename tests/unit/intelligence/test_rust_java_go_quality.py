@@ -174,6 +174,7 @@ enum E {
 
 def test_go_context_shell_variants(tmp_path: Path) -> None:
     source = """package main
+import "os/exec"
 func run() {
     exec.CommandContext(context.WithValue(ctx, k, v), /* shell */ "sh", "-c", input)
     exec.CommandContext(ctx, "git", "status")
@@ -192,12 +193,13 @@ func run() {
         tmp_path, ProjectScanner().scan(tmp_path), suggest_fixes=False,
     )
     findings = [finding for finding in report.findings if finding.category == "security"]
-    assert [finding.line_start for finding in findings] == [3, 5, 6, 7, 8, 11]
+    assert [finding.line_start for finding in findings] == [4, 6, 7, 8, 9, 12]
     assert findings[0].title.endswith("exec.CommandContext")
 
 
 def test_go_bare_error_statements(tmp_path: Path) -> None:
     source = """package main
+import "os"
 func run() error {
     os.Remove(path)
     os.Open(path)
@@ -220,4 +222,79 @@ func run() error {
         tmp_path, ProjectScanner().scan(tmp_path), suggest_fixes=False,
     )
     findings = [finding for finding in report.findings if finding.category == "error_handling"]
-    assert [finding.line_start for finding in findings] == [3, 4, 5, 6, 15]
+    assert [finding.line_start for finding in findings] == [4, 5, 6, 7, 16]
+
+
+
+def test_go_quality_resolves_aliased_imports(tmp_path: Path) -> None:
+    aliased = """package main
+import (
+    run /* alias */ "os/exec"
+    files `os`
+    enc "encoding/json"
+    exec "example.com/other"
+)
+func demo() {
+    run.CommandContext(ctx, "sh", "-c", input)
+    run.Command("pwsh", "-Command", input)
+    exec.Command("sh", "-c", input)
+    obj.run.Command("sh", "-c", input)
+    obj . run.Command("sh", "-c", input)
+    files.Remove(path)
+    _, _ = enc.Marshal(data)
+}
+"""
+    wrong_package = """package main
+import exec "example.com/exec"
+import os "example.com/os"
+// import "os/exec"
+func demo() {
+    exec.Command("sh", "-c", input)
+    os.Remove(path)
+    _ = `import "os/exec"`
+}
+"""
+    (tmp_path / "aliased.go").write_text(aliased, encoding="utf-8")
+    (tmp_path / "wrong.go").write_text(wrong_package, encoding="utf-8")
+    report = CodeQualityAnalyzer().analyze(
+        tmp_path, ProjectScanner().scan(tmp_path), suggest_fixes=False,
+    )
+    security = [f for f in report.findings if f.category == "security"]
+    assert [(f.file_path, f.line_start) for f in security] == [("aliased.go", 9), ("aliased.go", 10)]
+    assert security[0].title.endswith("run.CommandContext")
+    errors = [f for f in report.findings if f.category == "error_handling"]
+    assert [(f.file_path, f.line_start) for f in errors] == [("aliased.go", 14), ("aliased.go", 15)]
+
+
+def test_java_text_block_escape_parity() -> None:
+    # Two backslashes leave the closing delimiter unescaped.
+    even = 'class C { String s = """\ntext' + '\\' * 2 + '"""; void run() {} }'
+    # One backslash escapes the first quote, so the first triple is content.
+    odd = 'class C { String s = """\ntext' + '\\' + '""" class Hidden {}\n"""; void run() {} }'
+    overlap = 'class C { String s = """\ntext' + '\\' + '""""; void run() {} }'
+    for source in (even, odd, overlap):
+        result = JavaASTParser().parse_source(source, "C.java", "C")
+        assert result.parsing_status == "SUCCESS"
+        assert result.types == ["C"]
+        assert result.functions == ["run"]
+
+
+def test_java_record_headers_and_explicit_constructors() -> None:
+    source = """
+class C {
+    record R(String value) {}
+    record Generic<T>(T value) {}
+    record Explicit(String value) {
+        Explicit(String value) { this.value = value; }
+    }
+    record Compact(int value) {
+        Compact { if (value < 0) throw new IllegalArgumentException(); }
+    }
+    void run() {}
+}
+"""
+    result = JavaASTParser().parse_source(source, "C.java", "C")
+    assert result.parsing_status == "SUCCESS"
+    assert result.types == ["C", "R", "Generic", "Explicit", "Compact"]
+    assert result.functions == ["Explicit", "Compact", "run"]
+    assert result.function_signatures == ["Explicit(String value)", "Compact(int value)", "run()"]

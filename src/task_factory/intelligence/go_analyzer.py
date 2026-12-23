@@ -1,4 +1,9 @@
-"""Conservative, report-only Go quality checks (no Go toolchain required)."""
+"""Conservative, report-only Go quality checks (no Go toolchain required).
+
+Resolve named imports to known standard-library paths. These bounded structural
+checks do not perform compiler type/scope resolution (including local shadowing
+and ambiguous dot imports) or infer dynamically constructed command arguments.
+"""
 from __future__ import annotations
 
 import re
@@ -11,7 +16,10 @@ from .structural_ast import mask_noncode
 MAX_GO_QUALITY_BYTES = 262_144
 MAX_GO_MODULE_LINES = 500
 
-_EXEC_RE = re.compile(r'\bexec\s*\.\s*(?P<name>Command(?:Context)?)\s*\(')
+_IMPORT_KEYWORD = re.compile(r'\bimport\b')
+_IMPORT_SPEC = re.compile(
+    r'\s*(?:(?P<alias>[^\W\d]\w*|\.)\s*)?(?P<quote>["`])(?P<path>[^"`\n]+)(?P=quote)'
+)
 _SHELL_RE = re.compile(
     r'\s*(?P<quote>["`])(?:[^"`]*[/\\])?(?P<shell>sh|bash|dash|zsh|ksh|cmd(?:\.exe)?|powershell(?:\.exe)?|pwsh(?:\.exe)?)(?P=quote)\s*,',
     re.IGNORECASE,
@@ -22,20 +30,67 @@ _POWERSHELL_VALUE_SWITCHES = {"-executionpolicy", "-inputformat", "-outputformat
 _POSIX_SWITCHES = {"--noprofile", "--norc", "--login", "-l", "-i", "-e", "-u", "-x"}
 
 # Only known standard-library functions with documented error return positions.
-_VALUE_ERROR = (
-    r'(?:os\.(?:Open|OpenFile|Create|ReadFile|ReadDir|Stat|Lstat)|'
-    r'io\.ReadAll|strconv\.(?:Atoi|ParseInt|ParseFloat|ParseBool)|json\.Marshal)'
-)
-_ERROR = r'(?:os\.(?:Remove|RemoveAll|Mkdir|MkdirAll|WriteFile|Rename|Chmod)|json\.Unmarshal)'
-_DISCARD_VALUE_ERROR = re.compile(
-    rf'(?m)(?:^|[;{{}}])[ \t]*[A-Za-z_]\w*[ \t]*,[ \t]*_[ \t]*:?=[ \t]*{_VALUE_ERROR}\s*\('
-)
-_DISCARD_ERROR = re.compile(
-    rf'(?m)(?:^|[;{{}}])[ \t]*_[ \t]*=[ \t]*{_ERROR}\s*\('
-)
-_BARE_ERROR = re.compile(
-    rf'(?m)(?:^|[;{{}}])[ \t]*(?:(?:go|defer)[ \t]+)?(?P<call>{_VALUE_ERROR}|{_ERROR})\s*\('
-)
+_VALUE_ERROR_FUNCTIONS = {
+    "os": "Open|OpenFile|Create|ReadFile|ReadDir|Stat|Lstat",
+    "io": "ReadAll",
+    "strconv": "Atoi|ParseInt|ParseFloat|ParseBool",
+    "encoding/json": "Marshal",
+}
+_ERROR_FUNCTIONS = {
+    "os": "Remove|RemoveAll|Mkdir|MkdirAll|WriteFile|Rename|Chmod",
+    "encoding/json": "Unmarshal",
+}
+
+
+def _named_imports(code: str, comment_free: str) -> dict[str, set[str]]:
+    """Extract named imports from single and grouped declarations.
+
+    Search for the reserved import keyword in fully masked code, then inspect
+    only the adjacent import declaration in the comment-stripped view.
+    """
+    imports: dict[str, set[str]] = {}
+    for keyword in _IMPORT_KEYWORD.finditer(code):
+        start = keyword.end()
+        while start < len(comment_free) and comment_free[start].isspace():
+            start += 1
+        grouped = start < len(code) and code[start] == "("
+        if grouped:
+            start += 1
+        while start < len(code):
+            while start < len(code) and (comment_free[start].isspace() or comment_free[start] == ";"):
+                start += 1
+            spec = _IMPORT_SPEC.match(comment_free, start)
+            if spec is None:
+                break
+            path = spec["path"]
+            alias = spec["alias"] or path.rsplit("/", 1)[-1]
+            if alias not in {".", "_"}:
+                imports.setdefault(path, set()).add(alias)
+            if not grouped:
+                break
+            start = spec.end()
+    return imports
+
+
+def _qualified_pattern(imports: dict[str, set[str]], functions: dict[str, str]) -> str:
+    parts: list[str] = []
+    for path, names in functions.items():
+        for alias in sorted(imports.get(path, set())):
+            parts.append(rf'{re.escape(alias)}\s*\.\s*(?:{names})')
+    return "(?:" + "|".join(parts) + ")" if parts else r"(?!)"
+
+
+def _error_patterns(imports: dict[str, set[str]]) -> tuple[list[re.Pattern[str]], re.Pattern[str]]:
+    value_error = _qualified_pattern(imports, _VALUE_ERROR_FUNCTIONS)
+    error = _qualified_pattern(imports, _ERROR_FUNCTIONS)
+    discarded = [
+        re.compile(rf'(?m)(?:^|[;{{}}])[ \t]*[A-Za-z_]\w*[ \t]*,[ \t]*_[ \t]*:?=[ \t]*{value_error}\s*\('),
+        re.compile(rf'(?m)(?:^|[;{{}}])[ \t]*_[ \t]*=[ \t]*{error}\s*\('),
+    ]
+    bare = re.compile(
+        rf'(?m)(?:^|[;{{}}])[ \t]*(?:(?:go|defer)[ \t]+)?(?P<call>{value_error}|{error})\s*\('
+    )
+    return discarded, bare
 
 
 def _argument_boundary(code: str, start: int) -> int | None:
@@ -145,7 +200,16 @@ def analyze_go_quality(root: Path, scan_report: ProjectScanReport, finding_cls: 
         # Preserve command argument literals while blanking comments, but find
         # call sites in fully masked code so quoted example code is ignored.
         comment_free, _ = mask_noncode(source, "Go", preserve_literals=True)
-        for match in _EXEC_RE.finditer(code):
+        imports = _named_imports(code, comment_free)
+        aliases = "|".join(re.escape(alias) for alias in sorted(imports.get("os/exec", set()))) or r"(?!)"
+        exec_re = re.compile(rf'(?<![\w.])(?P<alias>{aliases})\s*\.\s*(?P<name>Command(?:Context)?)\s*\(')
+        for match in exec_re.finditer(code):
+            # Do not match a field/member chain such as obj . exec.Command.
+            prior = match.start() - 1
+            while prior >= 0 and code[prior].isspace():
+                prior -= 1
+            if prior >= 0 and code[prior] == ".":
+                continue
             start = match.end()
             if match["name"] == "CommandContext":
                 boundary = _argument_boundary(code, start)
@@ -155,10 +219,12 @@ def analyze_go_quality(root: Path, scan_report: ProjectScanReport, finding_cls: 
             if _is_shell_invocation(comment_free, start):
                 line = code.count("\n", 0, match.start()) + 1
                 method = match["name"]
-                add("HIGH", "security", f"Go shell command invocation via exec.{method}",
-                    f"An explicit shell interpreter and command flag are passed to exec.{method}; review command construction.",
+                alias = match["alias"]
+                add("HIGH", "security", f"Go shell command invocation via {alias}.{method}",
+                    f"An explicit shell interpreter and command flag are passed to {alias}.{method} (os/exec); review command construction.",
                     "Prefer direct executable invocation with separate arguments; never interpolate untrusted input.", line, line)
-        for pattern in (_DISCARD_VALUE_ERROR, _DISCARD_ERROR):
+        discarded, bare = _error_patterns(imports)
+        for pattern in discarded:
             for match in pattern.finditer(code):
                 # Delimiter-based matches can start on the preceding line; find the
                 # actual discarded-error assignment for the location and evidence.
@@ -167,7 +233,7 @@ def analyze_go_quality(root: Path, scan_report: ProjectScanReport, finding_cls: 
                 add("MEDIUM", "error_handling", "Go error return explicitly discarded",
                     "A known standard-library error return is assigned to the blank identifier.",
                     "Capture and handle the error explicitly, or document why ignoring it is safe.", line, line)
-        for match in _BARE_ERROR.finditer(code):
+        for match in bare.finditer(code):
             close = _call_end(code, match.end())
             if close is None:
                 continue

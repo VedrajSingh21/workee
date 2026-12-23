@@ -25,14 +25,29 @@ class JavaASTParser(StructuralParser):
         tokens = [m.group() for m in matches]
         methods: list[str] = []
         signatures: list[str] = []
-        scopes: list[str | None] = []
+        scopes: list[tuple[str | None, str | None, str | None]] = []
         pending_type: str | None = None
+        pending_name: str | None = None
+        pending_signature: str | None = None
         paren_depth = 0
         member_start = 0
         for idx, token in enumerate(tokens):
             if token == "(":
                 paren_depth += 1
-                if paren_depth != 1 or not scopes or scopes[-1] != "type" or idx < 2:
+                if paren_depth != 1:
+                    continue
+                if pending_type == "record" and pending_name:
+                    # Record component lists declare state, not a constructor.
+                    # Preserve them only for an explicitly declared compact constructor.
+                    close = idx + 1
+                    depth = 1
+                    while close < len(tokens) and depth:
+                        depth += int(tokens[close] == "(") - int(tokens[close] == ")")
+                        close += 1
+                    components = " ".join(code[matches[idx].start():matches[close - 1].end()].split())
+                    pending_signature = pending_name + components
+                    continue
+                if not scopes or scopes[-1][0] not in {"type", "record"} or idx < 2:
                     continue
                 name = tokens[idx - 1]
                 prefix = tokens[member_start:idx - 1]
@@ -67,20 +82,28 @@ class JavaASTParser(StructuralParser):
                 paren_depth -= 1
             elif paren_depth == 0:
                 if token in {"class", "interface", "enum", "record"} and idx + 1 < len(tokens) and re.fullmatch(_IDENT, tokens[idx + 1]):
-                    pending_type = "enum_constants" if token == "enum" else "type"
+                    pending_type = {"enum": "enum_constants", "record": "record"}.get(token, "type")
+                    pending_name = tokens[idx + 1]
+                    pending_signature = None
                 elif token == "{":
-                    scopes.append(pending_type)
-                    pending_type = None
+                    if not pending_type and scopes and scopes[-1][0] == "record":
+                        _, record_name, record_signature = scopes[-1]
+                        if record_name and record_signature and idx > 0 and tokens[idx - 1] == record_name:
+                            methods.append(record_name)
+                            signatures.append(record_signature)
+                    scopes.append((pending_type, pending_name, pending_signature))
+                    pending_type = pending_name = pending_signature = None
                     member_start = idx + 1
                 elif token == "}":
                     scopes.pop()
-                    pending_type = None
+                    pending_type = pending_name = pending_signature = None
                     member_start = idx + 1
                 elif token == ";":
                     # The first top-level semicolon of an enum ends its constant
                     # list; only subsequent parentheses can declare members.
-                    if scopes and scopes[-1] == "enum_constants":
-                        scopes[-1] = "type"
-                    pending_type = None
+                    if scopes and scopes[-1][0] == "enum_constants":
+                        _, enum_name, _ = scopes[-1]
+                        scopes[-1] = ("type", enum_name, None)
+                    pending_type = pending_name = pending_signature = None
                     member_start = idx + 1
         return imports, types, methods, signatures

@@ -54,8 +54,16 @@ def mask_noncode(
             elif language == "Java" and source.startswith('"""', i):
                 literal = True
                 last = source.find('"""', i + 3)
-                while last >= 0 and last > 0 and source[last - 1] == "\\":
-                    last = source.find('"""', last + 3)
+                while last >= 0:
+                    previous = last - 1
+                    while previous >= i + 3 and source[previous] == "\\":
+                        previous -= 1
+                    # A delimiter is escaped only by an odd backslash run.
+                    if (last - 1 - previous) % 2 == 0:
+                        break
+                    # A fourth quote can complete an unescaped triple after
+                    # the first quote was escaped.
+                    last = source.find('"""', last + 1)
                 if last < 0:
                     return "".join(out), "Unterminated text block"
                 end = last + 3
