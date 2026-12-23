@@ -116,6 +116,82 @@ workee team .
 workee pr-review . --base-ref origin/main --fail-on CRITICAL
 ```
 
+### What the terminal output looks like
+
+These are real excerpts from Workee 0.1.0 (offline, Python 3.12) on a tiny, intentionally flawed Python demo. No target source code or generated tests were executed. Environment-specific paths, tool versions and some report lines are omitted for readability.
+
+To reproduce after installing Workee, create an empty `workee-cli-demo` directory and run the following from inside it (POSIX shell):
+
+```bash
+printf '[project]\nname = "demo-app"\nversion = "0.1.0"\n' > pyproject.toml
+printf 'def run_expression(expression: str):\n    return eval(expression)\n' > app.py
+printf '# Demo app\n\nA tiny Python project for the Workee CLI walkthrough.\n' > README.md
+```
+
+The unsafe `eval()` is deliberate: it gives Workee a concrete security issue to detect. Do not execute the demo function.
+
+**Understand a project — `workee scan .`**
+
+```text
+WORKEE PROJECT SCAN: demo-app
+...
+Files Scanned:   3 (Dirs: 0)
+Git:             Not a Git repository
+Package:         demo-app 0.1.0
+
+LANGUAGES (DETECTED):
+  - Python: 1 file(s) [AST: yes]
+...
+  AST Modules: 1 analyzed
+```
+
+**Find real code issues — `workee quality .`**
+
+```text
+WORKEE CODE QUALITY REPORT: demo-app
+...
+Report-Only:  True (no source files modified)
+LLM Review:   SKIPPED_OFFLINE (deterministic checks only; set GITHUB_TOKEN or GEMINI_API_KEY for AI review)
+Test Run:     NOT_RUN (Test execution not requested (use --run-tests to opt in).)
+Summary:      CRITICAL=1 | HIGH=1 | MEDIUM=0 | LOW=0 | UNUSUAL_FILES=0 | VERIFIED_FIXES=0
+
+FINDINGS:
+  [CRITICAL] (CONFIRMED) QUAL-001 app.py:2 - Dynamic code execution via 'eval()'
+      Fix: Replace with safe parsing (e.g. ast.literal_eval or explicit dispatch).
+  [HIGH] (CONFIRMED) QUAL-002 (repository):1 - No automated test files detected
+      Fix: Add a tests/ directory with pytest unit tests for core modules.
+```
+
+**Get a multi-agent CTO action plan — `workee team .`**
+
+```text
+Workee Multi-Agent CTO Report: demo-app
+  Target: . (local)
+  Summary: Multi-agent CTO audit of 'demo-app' (local): 2 quality finding(s), 3 gap(s), 1 generated test suite(s).
+
+[Architect Agent — Codebase & AST Understanding] (CONFIRMED)
+  Stack: Python (1). A tiny Python project for the Workee CLI walkthrough.
+...
+[Security & Quality Agent — Bug, Secret & Complexity Audit] (CONFIRMED)
+  2 finding(s) (CRITICAL=1, HIGH=1, MEDIUM=0, LOW=0), unusual files=0.
+...
+[Test Engineer Agent — Automated Test Generation & Execution] (CONFIRMED)
+  Synthesized 1 test file(s); execution status: NOT_RUN (Test execution not requested (use --run to execute pytest).).
+    * test_generated_app.py (4 test(s) for app)
+
+[Product & Gap Agent — Technical Gaps, Features & Simulated Audience] (MIXED)
+  Identified 3 technical gap(s) and 1 feature recommendation(s).
+...
+    * [SIMULATED] First-Time User: Found 0 entry point(s) and 1 doc file(s).
+
+Prioritized CTO Action Plan:
+  1. [CRITICAL] Fix app.py:2 (Dynamic code execution via 'eval()') -> Replace with safe parsing (e.g. ast.literal_eval or explicit dispatch).
+  2. [HIGH] Fix (repository):1 (No automated test files detected) -> Add a tests/ directory with pytest unit tests for core modules.
+...
+```
+
+Results depend on the scanned project; AI-assisted review can differ when a live provider is configured.
+
 Add Workee's reusable PR review bot to any GitHub repository in `.github/workflows/workee-review.yml`:
 ```yaml
 name: Workee PR Review
