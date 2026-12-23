@@ -51,8 +51,8 @@ Workee is structured as a **modular monolithic Python CLI** (`src/task_factory/`
 Workee is evolving from its original **Coding Task Factory** foundation (`src/task_factory/`) into the local-first Developer Intelligence CLI. To maintain strict technical accuracy:
 
 ### Implemented & Reusable Today
-- **Local Project Scanning & Understanding (`workee scan [path]`, `workee explain [path]`):** Read-only, offline-capable local repository scanner (`src/task_factory/intelligence/`) with bounded traversal, symlink/permission/secret safety, manifest/dependency/entry-point/tech-version detection, Python AST analysis, and evidence-backed project explanation (`CONFIRMED`, `INFERRED`, `UNKNOWN`).
-- **Report-Only Code Quality Analysis (`workee quality [target]`):** Analyzes local directories or sandbox-cloned public GitHub URLs (`https://github.com/<owner>/<repo>`), detects unusual/binary/temp/secret files, runs deterministic Python AST + JS/TS static checks (`CONFIRMED`), supports optional `--provider gemini` / `--provider copilot` review (`INFERRED`) and sandbox-verified fix diffs, and never modifies target files.
+- **Local Project Scanning & Understanding (`workee scan [path]`, `workee explain [path]`):** Read-only, offline-capable local repository scanner (`src/task_factory/intelligence/`) with bounded traversal, symlink/permission/secret safety, manifest/dependency/entry-point/tech-version detection, Python AST analysis and structural inventories for JavaScript, TypeScript, Go, Rust and Java, plus evidence-backed project explanation (`CONFIRMED`, `INFERRED`, `UNKNOWN`).
+- **Report-Only Code Quality Analysis (`workee quality [target]`):** Analyzes local directories or sandbox-cloned public GitHub URLs (`https://github.com/<owner>/<repo>`), detects unusual/binary/temp/secret files, runs deterministic Python AST + JS/TS and Go static checks (`CONFIRMED`), supports optional `--provider gemini` / `--provider copilot` review (`INFERRED`) and sandbox-verified fix diffs, and never modifies target files.
 - **Automatic Test Case Generation (`workee test-gen [path]`):** Generates `pytest` unit, signature-contract, and negative test cases for local Python modules (`--write` to save, `--run` to execute in an isolated sandbox or locally and report real pass/fail counts).
 - **Technical Gap Analysis & Feature Discovery (`workee gaps [target]`):** Identifies missing tests, CI, manifests, docs, and security/error-handling gaps (`CONFIRMED`) and recommends prioritized real-world features (`INFERRED`).
 - **AI-Simulated Audience (`workee audience [target]`):** Generates target user personas to evaluate UX, confusing workflows, and adoption barriers (always labeled `[SIMULATED]`, distinct from real user research).
@@ -67,10 +67,10 @@ Workee is evolving from its original **Coding Task Factory** foundation (`src/ta
 - **Legacy Benchmark Pipeline (`intake`, `analyze`, `discover`, `generate-*`, `validate`, `tasks/click_*`):** Operational for pinned `pallets/click` Harbor 0.25.x benchmark tasks.
 
 ### Status Classification
-- **Implemented & Verified (Offline + Unit Tested):** `workee scan`, `workee explain`, `workee quality` (static Python AST, JS/TS checks, hygiene/unusual files, sandbox GitHub clone), `workee test-gen`, `workee gaps`, `workee audience` (`[SIMULATED]`), `workee cto`, `workee package`, `workee setup`, `workee fix` (permission-gated + rollback), `workee knowledge`, and `workee config`.
+- **Implemented & Verified (Offline + Unit Tested):** `workee scan`, `workee explain`, `workee quality` (static Python AST, JS/TS and Go checks, hygiene/unusual files, sandbox GitHub clone), `workee test-gen`, `workee gaps`, `workee audience` (`[SIMULATED]`), `workee cto`, `workee package`, `workee setup`, `workee fix` (permission-gated + rollback), `workee knowledge`, and `workee config`.
 - **Implemented / Requires Live Token for Full LLM Reasoning:** `GitHubModelsProvider` (`GITHUB_TOKEN` with `models:read`) and `GeminiProvider` (`GEMINI_API_KEY`). Unit tests verify request/response handling with mocks; live API calls require your own token.
 - **Legacy Benchmark Pipeline (Operational for `pallets/click` + Harbor 0.25.x):** `intake`, `analyze`, `discover`, `generate-*`, `validate` (G0–G6), `certify-g4`, `tasks`.
-- **Unsupported / Deferred:** Full AST symbol-graph parsing for languages other than Python, JavaScript, and TypeScript (Go/Rust/Java/etc. are detected by file extension and manifest only).
+- **Unsupported / Deferred:** Full compiler-grade AST/type resolution beyond Python is deferred; JavaScript/TypeScript, Go, Rust and Java inventories are structural (not compiler validation). Other detected languages may have extension/manifest detection only.
 
 ---
 

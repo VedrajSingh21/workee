@@ -106,7 +106,7 @@ def test_scan_empty_project(tmp_path: Path):
     assert explanation.purpose.status == "UNKNOWN"
 
 
-def test_scan_unsupported_project_type_does_not_claim_ast(tmp_path: Path):
+def test_scan_rust_project_reports_structural_ast(tmp_path: Path):
     (tmp_path / "Cargo.toml").write_text('[package]\nname = "rust-svc"\nversion = "0.1.0"\n', encoding="utf-8")
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
@@ -115,8 +115,9 @@ def test_scan_unsupported_project_type_does_not_claim_ast(tmp_path: Path):
     assert report.repo_name == "rust-svc"
     assert "cargo" in report.technologies.package_managers
     rust_lang = next(lang for lang in report.technologies.languages if lang.language == "Rust")
-    assert rust_lang.ast_supported is False
-    assert any("Rust AST analysis (not implemented" in u for u in report.technologies.unknown_or_unsupported)
+    assert rust_lang.ast_supported is True
+    assert not any("Rust AST analysis (not implemented" in u for u in report.technologies.unknown_or_unsupported)
+    assert any(m.language == "Rust" and m.functions == ["main"] for m in report.modules)
 
 
 def test_scan_mixed_language_repository(tmp_path: Path):
