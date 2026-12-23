@@ -25,14 +25,14 @@ class JavaASTParser(StructuralParser):
         tokens = [m.group() for m in matches]
         methods: list[str] = []
         signatures: list[str] = []
-        scopes: list[bool] = []
-        pending_type = False
+        scopes: list[str | None] = []
+        pending_type: str | None = None
         paren_depth = 0
         member_start = 0
         for idx, token in enumerate(tokens):
             if token == "(":
                 paren_depth += 1
-                if paren_depth != 1 or not scopes or not scopes[-1] or idx < 2:
+                if paren_depth != 1 or not scopes or scopes[-1] != "type" or idx < 2:
                     continue
                 name = tokens[idx - 1]
                 prefix = tokens[member_start:idx - 1]
@@ -67,16 +67,20 @@ class JavaASTParser(StructuralParser):
                 paren_depth -= 1
             elif paren_depth == 0:
                 if token in {"class", "interface", "enum", "record"} and idx + 1 < len(tokens) and re.fullmatch(_IDENT, tokens[idx + 1]):
-                    pending_type = True
+                    pending_type = "enum_constants" if token == "enum" else "type"
                 elif token == "{":
                     scopes.append(pending_type)
-                    pending_type = False
+                    pending_type = None
                     member_start = idx + 1
                 elif token == "}":
                     scopes.pop()
-                    pending_type = False
+                    pending_type = None
                     member_start = idx + 1
                 elif token == ";":
-                    pending_type = False
+                    # The first top-level semicolon of an enum ends its constant
+                    # list; only subsequent parentheses can declare members.
+                    if scopes and scopes[-1] == "enum_constants":
+                        scopes[-1] = "type"
+                    pending_type = None
                     member_start = idx + 1
         return imports, types, methods, signatures

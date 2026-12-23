@@ -154,3 +154,70 @@ func main() {
     )
     findings = [finding for finding in report.findings if finding.category == "security"]
     assert [finding.line_start for finding in findings] == [4, 9]
+
+
+def test_java_enum_constants_not_methods() -> None:
+    source = """
+enum E {
+    A(1), B(2) { @Override public void run() {} }, C(3);
+    E(int x) {}
+    public void run() {}
+    enum Inner { X(1), Y(2); Inner(int x) {} }
+}
+"""
+    inv = JavaASTParser().parse_source(source, "E.java", "E")
+    assert inv.parsing_status == "SUCCESS"
+    assert inv.types == ["E", "Inner"]
+    assert inv.functions == ["E", "run", "Inner"]
+    assert inv.function_signatures == ["E(int x)", "run()", "Inner(int x)"]
+
+
+def test_go_context_shell_variants(tmp_path: Path) -> None:
+    source = """package main
+func run() {
+    exec.CommandContext(context.WithValue(ctx, k, v), /* shell */ "sh", "-c", input)
+    exec.CommandContext(ctx, "git", "status")
+    exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-Command", input)
+    exec.Command("pwsh", "-EncodedCommand", input)
+    exec.Command("bash", "--noprofile", "-lc", input)
+    exec.Command("cmd.exe", "/d", "/c", input)
+    exec.Command("bash", "script.sh", "-c")
+    exec.Command("echo", "sh", "-c")
+    exec.Command("powershell", "-ExecutionPolicy", "Bypass", "-Command", input)
+    exec.Command("pwsh", "-File", "script.ps1", "-Command")
+}
+"""
+    (tmp_path / "main.go").write_text(source, encoding="utf-8")
+    report = CodeQualityAnalyzer().analyze(
+        tmp_path, ProjectScanner().scan(tmp_path), suggest_fixes=False,
+    )
+    findings = [finding for finding in report.findings if finding.category == "security"]
+    assert [finding.line_start for finding in findings] == [3, 5, 6, 7, 8, 11]
+    assert findings[0].title.endswith("exec.CommandContext")
+
+
+def test_go_bare_error_statements(tmp_path: Path) -> None:
+    source = """package main
+func run() error {
+    os.Remove(path)
+    os.Open(path)
+    defer os.Remove(path)
+    go os.Remove(path)
+    e := os.Remove(path)
+    e = os.Remove(path)
+    if os.Remove(path) != nil { return e }
+    fmt.Println(os.Remove(path))
+    os.Getenv("PATH")
+    fmt.Println(
+        os.Remove(path),
+    )
+    if ok { os.Remove(path) }
+    return os.Remove(path)
+}
+"""
+    (tmp_path / "main.go").write_text(source, encoding="utf-8")
+    report = CodeQualityAnalyzer().analyze(
+        tmp_path, ProjectScanner().scan(tmp_path), suggest_fixes=False,
+    )
+    findings = [finding for finding in report.findings if finding.category == "error_handling"]
+    assert [finding.line_start for finding in findings] == [3, 4, 5, 6, 15]
