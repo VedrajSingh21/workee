@@ -14,8 +14,11 @@ import sys
 from pathlib import Path
 from typing import Any, Optional
 
+from task_factory.intelligence.llm_reviewer import select_cli_provider
+
 from task_factory.config import (
     ConfigurationError,
+    DEFAULT_CONFIG_FILES,
     TaskFactoryConfig,
     load_config,
     load_workee_config,
@@ -111,7 +114,6 @@ def handle_quality(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
         clone_github_sandbox,
         format_quality_report,
         is_github_url,
-        resolve_quality_provider,
     )
 
     try:
@@ -134,7 +136,7 @@ def handle_quality(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
 
     target = args.target
     run_tests = bool(getattr(args, "run_tests", False))
-    effective_provider = resolve_quality_provider(
+    effective_provider = select_cli_provider(
         getattr(args, "provider", None),
         getattr(args, "api_key", None),
     )
@@ -209,16 +211,43 @@ def handle_quality(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
 
 def handle_config_validate(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
     """Single canonical handler for `workee config validate`."""
-    is_valid, errors, cfg = validate_configuration(config_path=cfg_path)
+    # A normal installed Workee CLI does not need the historical Click
+    # benchmark checkout or its tasks directory. Validate those only for an
+    # explicit legacy request or when a legacy config is actually selected.
+    import tomllib
+    legacy = bool(getattr(args, "legacy", False))
+    selected = Path(cfg_path) if cfg_path else next((p for p in DEFAULT_CONFIG_FILES if p.is_file()), None)
+    if selected is not None and not legacy:
+        try:
+            config_data = tomllib.loads(selected.read_text(encoding="utf-8"))
+            legacy = "workee" not in config_data or "task_factory" in config_data
+        except (OSError, ValueError):
+            legacy = True  # preserve the canonical parse error
+    if legacy:
+        is_valid, errors, cfg = validate_configuration(config_path=cfg_path)
+        cfg_source = (cfg.config_source if cfg else None) or cfg_path or "Default Settings"
+        config_data_out = cfg.to_dict() if cfg else None
+    else:
+        try:
+            local_cfg = load_workee_config(config_path=cfg_path)
+            config_data_out = local_cfg.to_dict()
+            cfg_source = local_cfg.config_source or "Default Settings"
+            errors = []
+            is_valid = True
+        except ConfigurationError as exc:
+            config_data_out = None
+            cfg_source = cfg_path or "Local Workee configuration"
+            errors = [str(exc)]
+            is_valid = False
     status_str = "VALID" if is_valid else "INVALID"
-    cfg_source = (cfg.config_source if cfg else None) or cfg_path or "Default Settings"
 
     if args.json:
         out = {
             "status": status_str,
             "config_source": cfg_source,
             "errors": errors,
-            "config": cfg.to_dict() if cfg else None,
+            "config": config_data_out,
+            "mode": "legacy" if legacy else "local",
         }
         print(json.dumps(out, indent=2))
     else:
@@ -230,7 +259,7 @@ def handle_config_validate(args: argparse.Namespace, cfg_path: Optional[str]) ->
             for err in errors:
                 print(f"  - ERROR: {err}")
         else:
-            print("  * All configured paths and approved repositories are valid.")
+            print("  * Legacy benchmark configuration is valid." if legacy else "  * Local Workee configuration is valid; no benchmark checkout required.")
         print("============================================================")
     return 0 if is_valid else 1
 
@@ -527,7 +556,6 @@ def handle_audience(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
         clone_github_sandbox,
         format_audience_report,
         is_github_url,
-        resolve_quality_provider,
     )
 
     try:
@@ -549,7 +577,7 @@ def handle_audience(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
         return 1
 
     target = args.target
-    effective_provider = resolve_quality_provider(
+    effective_provider = select_cli_provider(
         getattr(args, "provider", None),
         getattr(args, "api_key", None),
     )
@@ -613,7 +641,6 @@ def handle_gaps(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
         clone_github_sandbox,
         format_gaps_report,
         is_github_url,
-        resolve_quality_provider,
     )
 
     try:
@@ -635,7 +662,7 @@ def handle_gaps(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
         return 1
 
     target = args.target
-    effective_provider = resolve_quality_provider(
+    effective_provider = select_cli_provider(
         getattr(args, "provider", None),
         getattr(args, "api_key", None),
     )
@@ -698,7 +725,7 @@ def handle_cto(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
     """Handle `workee cto [target]` (pre-load project context and start interactive CTO chat)."""
     from task_factory.agent import run_agent_repl
     from task_factory.agent.providers import ProviderError
-    from task_factory.intelligence import GitHubIngestError, resolve_quality_provider
+    from task_factory.intelligence import GitHubIngestError
 
     try:
         local_cfg = load_workee_config(
@@ -719,9 +746,10 @@ def handle_cto(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
         return 1
 
     target = getattr(args, "target", ".") or "."
-    effective_provider = resolve_quality_provider(
+    effective_provider = select_cli_provider(
         getattr(args, "provider", None),
         getattr(args, "api_key", None),
+        default="workee-core",
     )
     from task_factory.intelligence.team import AgentTeamOrchestrator
 
@@ -774,6 +802,7 @@ def handle_cto(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
         initial_target_label=target,
         initial_target_context=initial_target_context,
         intro_brief=intro_brief,
+        single_prompt=getattr(args, "prompt", None),
     )
 
 
@@ -784,7 +813,6 @@ def handle_package(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
         GitHubIngestError,
         TaskPackageBuilder,
         format_package_report,
-        resolve_quality_provider,
     )
 
     try:
@@ -805,7 +833,7 @@ def handle_package(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
         print("ERROR: --max-files and --max-depth must be positive integers.", file=sys.stderr)
         return 1
 
-    effective_provider = resolve_quality_provider(
+    effective_provider = select_cli_provider(
         getattr(args, "provider", None),
         getattr(args, "api_key", None),
     )
@@ -884,7 +912,7 @@ def handle_setup(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
     else:
         path = save_credentials(github_token=token)
 
-    print(f"Workee AI CTO is now configured and ready (saved to {path}).")
+    print(f"Optional provider settings saved to {path}. Choose the provider explicitly with --provider; no live connection was tested.")
     return 0
 
 
@@ -894,7 +922,6 @@ def handle_fix(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
     from task_factory.intelligence import (
         AgenticFixEngine,
         format_fix_report,
-        resolve_quality_provider,
     )
 
     try:
@@ -915,7 +942,7 @@ def handle_fix(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
         print("ERROR: --max-files and --max-depth must be positive integers.", file=sys.stderr)
         return 1
 
-    effective_provider = resolve_quality_provider(
+    effective_provider = select_cli_provider(
         getattr(args, "provider", None),
         getattr(args, "api_key", None),
     )
@@ -965,7 +992,6 @@ def handle_team(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
         AgentTeamOrchestrator,
         GitHubIngestError,
         format_team_report,
-        resolve_quality_provider,
     )
 
     try:
@@ -986,7 +1012,7 @@ def handle_team(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
         print("ERROR: --max-files and --max-depth must be positive integers.", file=sys.stderr)
         return 1
 
-    effective_provider = resolve_quality_provider(
+    effective_provider = select_cli_provider(
         getattr(args, "provider", None),
         getattr(args, "api_key", None),
     )
@@ -1021,7 +1047,7 @@ def handle_team(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
 def handle_improve(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
     """Run the AI CTO audit and optionally apply a reviewed exact local plan."""
     from task_factory.agent.providers import ProviderError
-    from task_factory.intelligence import GitHubIngestError, is_github_url, resolve_quality_provider
+    from task_factory.intelligence import GitHubIngestError, is_github_url
     from task_factory.intelligence.improve import CTOImprovementEngine, format_improvement_report
 
     try:
@@ -1036,7 +1062,7 @@ def handle_improve(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
         })
         engine = CTOImprovementEngine()
         report = engine.plan(args.target, max_changes=args.max_changes,
-                             provider_name=resolve_quality_provider(args.provider, args.api_key),
+                             provider_name=select_cli_provider(args.provider, args.api_key),
                              api_key=args.api_key, model_name=args.model or getattr(cfg, "model", None),
                              max_files=cfg.max_scan_files, max_depth=cfg.max_scan_depth)
         if args.apply:
@@ -1059,7 +1085,6 @@ def handle_pr_review(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
     from task_factory.intelligence import (
         PRReviewEngine,
         format_pr_review_markdown,
-        resolve_quality_provider,
     )
 
     try:
@@ -1080,7 +1105,7 @@ def handle_pr_review(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
         print("ERROR: --max-files and --max-depth must be positive integers.", file=sys.stderr)
         return 1
 
-    effective_provider = resolve_quality_provider(
+    effective_provider = select_cli_provider(
         getattr(args, "provider", None),
         getattr(args, "api_key", None),
     )

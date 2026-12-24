@@ -66,53 +66,31 @@ from task_factory.validation import (
 REPOMIND_VERSION = "0.1.0"
 
 REPOMIND_DESCRIPTION = """
-╭────────────────────────────────────────────────────────────────────────────╮
-│ Workee (RepoMind v0.1.0) — Repository Intelligence & Coding Task Factory   │
-╰────────────────────────────────────────────────────────────────────────────╯
-Workee (RepoMind) is a unified developer tool for static code analysis,
-feature opportunity discovery, specification and solution synthesis, and
-multi-gate benchmark validation. It provides both deterministic direct CLI
-commands and an interactive conversational AI agent interface.
+Workee (RepoMind v0.1.0) — Local-first developer intelligence CLI
+Inspect repositories, coordinate four specialist agents, preview exact
+improvements, and apply/test reviewed changes in a trusted local checkout.
+The local trained routing model is the default CTO backend. Public GitHub
+targets are read-only. Historical Click benchmark commands remain compatible.
 """
 
 REPOMIND_EPILOG = """
 PRACTICAL EXAMPLES:
-  # Conversational AI Agent (interactive REPL)
-  repomind
-  repomind chat
-  repomind chat --provider gemini
+  workee scan .
+  workee team .
+  workee team https://github.com/owner/repo
+  workee cto . --prompt "team audit"
+  workee improve .
+  workee improve . --apply --run-tests
+  workee model report
+  workee model evaluate
+  workee config validate
 
-  # Direct Repository Intake & AST Analysis
-  repomind intake --repo click --commit 934813e4d421071a1b3db3973c02fe2721359a6e
-  repomind analyze --repo click
-  repomind discover --repo click
-
-  # Task Generation & Quality Validation
-  repomind generate-specs --repo click
-  repomind generate-solutions --repo click
-  repomind generate-tests --repo click
-  repomind validate --task click_option_dependent
-
-  # Benchmark Task Operations & Configuration
-  repomind tasks list
-  repomind tasks info click_option_dependent
-  repomind config show
-  repomind config validate
-
-CONFIGURATION & AI PROVIDERS:
-  Configuration file precedence:
-    CLI options > TOML config (config/task_factory.toml or .taskfactory.toml) > Defaults
-
-  Gemini AI Provider setup:
-    $env:GEMINI_API_KEY = "your-gemini-api-key"   # PowerShell
-    export GEMINI_API_KEY="your-gemini-api-key"   # Bash
-    repomind chat --provider gemini
-
-DOCUMENTATION & HELP:
-  Run 'repomind help <command>' or 'repomind <command> --help' for command-specific options.
-  Documentation: docs/CLI_REFERENCE.md | docs/INSTALLATION.md
+No API key is required. For optional model-assisted reasoning, explicitly
+select a provider, e.g. workee cto . --provider ollama --model LOCAL_MODEL.
+API providers may incur costs. No general code LLM is bundled.
+Legacy Click/Harbor commands: intake, analyze, discover, generate-*,
+validate, certify-g4, tasks. See docs/CLI_REFERENCE.md for details.
 """
-
 
 def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     """Constructs the argument parser for RepoMind CLI."""
@@ -527,6 +505,7 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
         parents=[config_parent],
         help="Validate configuration and repositories",
     )
+    config_validate_parser.add_argument("--legacy", action="store_true", help="Also require historical benchmark workspace and task directories")
     config_validate_parser.add_argument(
         "--json",
         action="store_true",
@@ -536,8 +515,8 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     default_provider = (
         os.environ.get("WORKEE_PROVIDER")
         or os.environ.get("REPOMIND_PROVIDER")
-        or "mock"
-    ).strip().lower() or "mock"
+        or "workee-core"
+    ).strip().lower() or "workee-core"
 
     # chat subcommand (conversational terminal AI agent)
     chat_parser = subparsers.add_parser(
@@ -556,7 +535,7 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
         "--provider",
         default=default_provider,
         choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local", "workee-core", "workee-neural"],
-        help="Model provider to use (defaults to 'mock'; 'github'/'copilot' uses GITHUB_TOKEN, 'gemini' uses GEMINI_API_KEY)",
+        help="Model provider to use (defaults to local workee-core; optional external backends must be selected)",
     )
     chat_parser.add_argument(
         "--model",
@@ -591,7 +570,7 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
         "--provider",
         default=default_provider,
         choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local", "workee-core", "workee-neural"],
-        help="Model provider to use (defaults to 'mock'; 'github'/'copilot' uses GITHUB_TOKEN, 'gemini' uses GEMINI_API_KEY)",
+        help="Model provider to use (defaults to local workee-core; optional external backends must be selected)",
     )
     agent_parser.add_argument(
         "--model",
@@ -726,7 +705,7 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
         "--provider",
         choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local", "workee-core", "workee-neural"],
         default=None,
-        help="Optional AI review provider (auto-detects GEMINI_API_KEY or GITHUB_TOKEN; default: mock/offline)",
+        help="Optional explicit AI review provider (default: offline static)",
     )
     quality_parser.add_argument(
         "--api-key",
@@ -746,7 +725,7 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     quality_parser.add_argument(
         "--yes",
         action="store_true",
-        help="Confirm test execution on remote GitHub repositories",
+        help="Legacy flag; remote GitHub URLs never permit test execution",
     )
     quality_parser.add_argument(
         "--output",
@@ -769,8 +748,8 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     # test-gen subcommand (automatic local pytest generation & execution)
     testgen_parser = subparsers.add_parser(
         "test-gen",
-        help="Generate unit, contract, and negative pytest cases for a local Python project.",
-        description="Generate unit, contract, and negative pytest cases for a local Python project.",
+        help="Generate test scaffolds for a local Python or JS/TS project.",
+        description="Generate test scaffolds for a local Python or JS/TS project.",
     )
     testgen_parser.add_argument(
         "path",
@@ -833,7 +812,7 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
         "--provider",
         choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local", "workee-core", "workee-neural"],
         default=None,
-        help="Optional AI provider (auto-detects GEMINI_API_KEY or GITHUB_TOKEN; default: mock/offline)",
+        help="Optional explicit AI provider (default: offline static)",
     )
     gaps_parser.add_argument("--api-key", default=None, help="Optional API key")
     gaps_parser.add_argument("--model", default=None, help="Optional model name")
@@ -857,7 +836,7 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
         "--provider",
         choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local", "workee-core", "workee-neural"],
         default=None,
-        help="Optional AI provider (auto-detects GEMINI_API_KEY or GITHUB_TOKEN; default: mock/offline)",
+        help="Optional explicit AI provider (default: offline static)",
     )
     audience_parser.add_argument("--api-key", default=None, help="Optional API key")
     audience_parser.add_argument("--model", default=None, help="Optional model name")
@@ -881,8 +860,9 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
         "--provider",
         choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local", "workee-core", "workee-neural"],
         default=None,
-        help="AI provider for CTO chat (auto-detects GEMINI_API_KEY or GITHUB_TOKEN; default: mock)",
+        help="AI provider for CTO chat (default: local workee-core)",
     )
+    cto_parser.add_argument("-p", "--prompt", default=None, help="Execute one read-only CTO request and exit")
     cto_parser.add_argument("--api-key", default=None, help="Optional API key")
     cto_parser.add_argument("--model", default=None, help="Optional model name")
     cto_parser.add_argument("--max-files", type=int, default=None, help="Max files to scan")
@@ -891,8 +871,8 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     # package subcommand (Phase 5: reproducible development task packages)
     package_parser = subparsers.add_parser(
         "package",
-        help="Emit a complete, reproducible development task package for a local folder or GitHub URL.",
-        description="Emit a complete, reproducible development task package for a local folder or GitHub URL.",
+        help="Create an evidence-backed task handoff (manual work clearly marked) for a local folder or GitHub URL.",
+        description="Create an evidence-backed task handoff (manual work clearly marked) for a local folder or GitHub URL.",
     )
     package_parser.add_argument(
         "target",
@@ -915,7 +895,7 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
         "--provider",
         choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local", "workee-core", "workee-neural"],
         default=None,
-        help="Optional AI provider (auto-detects GITHUB_TOKEN or GEMINI_API_KEY; default: mock)",
+        help="Optional explicit AI provider (default: offline static)",
     )
     package_parser.add_argument("--api-key", default=None, help="Optional API key")
     package_parser.add_argument("--model", default=None, help="Optional model name")
@@ -1060,8 +1040,8 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     # help subcommand
     help_parser = subparsers.add_parser(
         "help",
-        help="Display help for RepoMind or a specific command.",
-        description="Display help for RepoMind or a specific command.",
+        help="Display help for Workee or a specific command.",
+        description="Display help for Workee or a specific command.",
     )
     help_parser.add_argument(
         "subcommand",
@@ -1093,13 +1073,8 @@ def main(argv: list[str] | None = None) -> int:
             cfg = load_config()
         except Exception:
             cfg = None
-        from task_factory.intelligence import resolve_quality_provider
-        env_provider = (
-            os.environ.get("WORKEE_PROVIDER")
-            or os.environ.get("REPOMIND_PROVIDER")
-            or ""
-        ).strip().lower()
-        default_provider = env_provider or resolve_quality_provider(None, None)
+        from task_factory.intelligence.llm_reviewer import select_cli_provider
+        default_provider = select_cli_provider(default="workee-core")
         # Each configured provider chooses its own model; do not send a Gemini
         # model name to a local or OpenAI-compatible provider.
         default_model = None

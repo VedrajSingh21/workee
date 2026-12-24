@@ -2,11 +2,11 @@
 Phase 5: Reproducible Development Task Package Builder (`workee package [target]`).
 
 Turns real code-quality findings or technical gaps from any local repository
-or public GitHub URL into a complete, reproducible task package containing:
+or public GitHub URL into a task handoff with explicit verification status:
   - instruction.md
   - task.toml
   - solution/fix.patch (or solution/README.md) + solution/solve.sh
-  - tests/test_task_validation.py
+  - tests/ (scaffolds only, or manual test instructions)
   - environment/requirements.txt + environment/Dockerfile
   - provenance.json
 """
@@ -47,6 +47,8 @@ class TaskPackageResult:
     repo_name: str
     package_dir: str
     patch_verified: bool
+    solution_status: str = "MANUAL_REQUIRED"
+    test_status: str = "MANUAL_REQUIRED"
     files_written: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
 
@@ -182,7 +184,8 @@ class TaskPackageBuilder:
         matching_patch: Optional[SuggestedPatch] = None
         if selected_finding:
             for patch in quality_report.recommended_patches:
-                if patch.file_path == selected_finding.file_path:
+                if (patch.finding_id == selected_finding.id and patch.file_path == selected_finding.file_path
+                        and patch.verification_status == "VERIFIED_FIX" and patch.unified_diff.strip()):
                     matching_patch = patch
                     break
 
@@ -192,8 +195,11 @@ class TaskPackageBuilder:
         sol_dir = pkg_dir / "solution"
         tests_dir = pkg_dir / "tests"
         env_dir = pkg_dir / "environment"
-        for d in (pkg_dir, sol_dir, tests_dir, env_dir):
-            d.mkdir(parents=True, exist_ok=True)
+        # Refuse to overwrite an existing task: stale patches or tests would
+        # otherwise survive a regenerated, manual-only handoff.
+        pkg_dir.mkdir(parents=True, exist_ok=False)
+        for d in (sol_dir, tests_dir, env_dir):
+            d.mkdir()
 
         now_utc = datetime.now(timezone.utc).isoformat()
         files_written: List[str] = []
@@ -224,7 +230,7 @@ class TaskPackageBuilder:
             "",
             "## Acceptance Criteria",
             "1. The root cause described above is resolved without breaking existing functionality.",
-            "2. All tests in `tests/` pass under `pytest`.",
+            "2. Add defect-specific tests and run them in the trusted target checkout; generated scaffolds are not acceptance proof.",
             "3. No secrets, temporary artifacts, or unintended file modifications are introduced.",
         ])
         inst_path = pkg_dir / "instruction.md"
@@ -232,24 +238,18 @@ class TaskPackageBuilder:
         files_written.append(str(inst_path))
 
         # 2. task.toml
-        safe_title = title.replace('"', '\\"')
-        safe_target = target.replace('"', '\\"')
-        toml_text = (
-            f'schema_version = "{self.SCHEMA_VERSION}"\n'
-            f'task_id = "{task_id}"\n'
-            f'title = "{safe_title}"\n'
-            f'repo_name = "{scan_report.repo_name}"\n'
-            f'target = "{safe_target}"\n'
-            f'source_type = "{source_type}"\n'
-            f'severity = "{severity}"\n'
-            f'epistemic_status = "{epistemic_status}"\n'
-            f'created_at_utc = "{now_utc}"\n'
-            f'provider = "{provider_name}"\n'
-            f'patch_verified = {"true" if (matching_patch and matching_patch.verification_status == "VERIFIED_FIX") else "false"}\n'
-            "\n[environment]\n"
-            'python_version = "3.12"\n'
-            'test_runner = "pytest"\n'
-        )
+        # JSON basic-string escaping is TOML compatible for these UTF-8
+        # strings, including Windows backslashes and quote characters.
+        meta = {
+            "schema_version": self.SCHEMA_VERSION, "task_id": task_id,
+            "title": title, "repo_name": scan_report.repo_name, "target": target,
+            "source_type": source_type, "severity": severity,
+            "epistemic_status": epistemic_status, "created_at_utc": now_utc,
+            "provider": provider_name,
+            "solution_status": "STATIC_PATCH_VERIFIED" if matching_patch else "MANUAL_REQUIRED",
+        }
+        toml_text = "".join(f"{key} = {json.dumps(value, ensure_ascii=False)}\n" for key, value in meta.items())
+        toml_text += f"patch_verified = {'true' if matching_patch else 'false'}\n"
         toml_path = pkg_dir / "task.toml"
         toml_path.write_text(toml_text, encoding="utf-8")
         files_written.append(str(toml_path))
@@ -278,7 +278,8 @@ class TaskPackageBuilder:
             solve_sh = (
                 "#!/usr/bin/env bash\n"
                 "set -euo pipefail\n"
-                'echo "See solution/README.md and instruction.md for implementation steps."\n'
+                'echo "Manual implementation required; see solution/README.md and instruction.md." >&2\n'
+                "exit 2\n"
             )
         solve_path = sol_dir / "solve.sh"
         solve_path.write_text(solve_sh, encoding="utf-8")
@@ -286,45 +287,59 @@ class TaskPackageBuilder:
 
         # 4. tests/
         test_report = tg.generate(repo_dir, scan_report, max_targets=3, write_files=False, run_tests=False)
-        if test_report.generated_files:
-            for idx, gf in enumerate(test_report.generated_files):
+        python_tests = [gf for gf in test_report.generated_files if gf.test_file_name.endswith(".py")]
+        if python_tests:
+            for idx, gf in enumerate(python_tests):
                 fname = Path(gf.test_file_name).name
                 out_test = tests_dir / (fname if idx == 0 else f"{idx}_{fname}")
                 out_test.write_text(gf.content, encoding="utf-8")
                 files_written.append(str(out_test))
-        else:
-            fallback_test = tests_dir / "test_task_validation.py"
-            fallback_test.write_text(
-                "def test_package_placeholder() -> None:\n"
-                "    # Replace with repository-specific behavioral assertions.\n"
-                "    assert True\n",
-                encoding="utf-8",
-            )
-            files_written.append(str(fallback_test))
-            warnings.append("No Python modules were available for automatic test generation; wrote placeholder test.")
-
-        # 5. environment/
-        deps = sorted({
-            f"{d.name}{d.specifier}" if d.specifier else d.name
-            for d in scan_report.technologies.frameworks_and_libraries
-            if d.name and d.scope == "runtime"
-        })
-        if "pytest" not in {d.split(">=")[0].split("==")[0].lower() for d in deps}:
-            deps.append("pytest>=8.0.0")
-        req_path = env_dir / "requirements.txt"
-        req_path.write_text("\n".join(deps) + "\n", encoding="utf-8")
-        files_written.append(str(req_path))
-
-        dockerfile_path = env_dir / "Dockerfile"
-        dockerfile_path.write_text(
-            "FROM python:3.12-slim\n"
-            "WORKDIR /workspace\n"
-            "COPY environment/requirements.txt /tmp/requirements.txt\n"
-            "RUN pip install --no-cache-dir -r /tmp/requirements.txt\n"
-            "COPY . /workspace\n",
+        test_status = "SCAFFOLDS_NOT_RUN" if python_tests else "MANUAL_REQUIRED"
+        test_readme = tests_dir / "README.md"
+        test_readme.write_text(
+            "# Manual verification required\n\n"
+            "The target source is not bundled. Review any Python import/signature/sample-call scaffolds, "
+            "add assertions for the stated defect, and run tests in a trusted checkout with its dependencies. "
+            "No tests were executed by package creation. Non-Python test runners are not packaged.\n",
             encoding="utf-8",
         )
-        files_written.append(str(dockerfile_path))
+        files_written.append(str(test_readme))
+        if not python_tests:
+            warnings.append("No Python test scaffolds available; manual regression tests required.")
+
+        # 5. environment templates only, not a self-contained target runtime.
+        if any(lang.language == "Python" for lang in scan_report.technologies.languages):
+            deps = sorted({
+                f"{d.name}{d.specifier}" if d.specifier else d.name
+                for d in scan_report.technologies.frameworks_and_libraries
+                if d.name and d.scope == "runtime"
+                and (Path(d.source_manifest).name in {"pyproject.toml", "setup.py", "setup.cfg"}
+                     or Path(d.source_manifest).name.startswith("requirements"))
+            })
+            if "pytest" not in {d.split(">=")[0].split("==")[0].lower() for d in deps}:
+                deps.append("pytest>=8.0.0")
+            req_path = env_dir / "requirements.txt"
+            req_path.write_text("\n".join(deps) + "\n", encoding="utf-8")
+            files_written.append(str(req_path))
+
+            dockerfile_path = env_dir / "Dockerfile"
+            dockerfile_path.write_text(
+                "# Template: provide the reviewed target checkout and dependencies before execution.\n"
+                "FROM python:3.12-slim\n"
+                "WORKDIR /workspace\n"
+                "COPY environment/requirements.txt /tmp/requirements.txt\n"
+                "RUN pip install --no-cache-dir -r /tmp/requirements.txt\n"
+                "COPY . /workspace\n",
+                encoding="utf-8",
+            )
+            files_written.append(str(dockerfile_path))
+        env_readme = env_dir / "README.md"
+        env_readme.write_text(
+            "# Environment setup\n\nUse the target repository's documented requirements and test runner. "
+            "These files are starting templates, not a complete runnable image. No dependency installation or container build was verified.\n",
+            encoding="utf-8",
+        )
+        files_written.append(str(env_readme))
 
         # 6. provenance.json
         result = TaskPackageResult(
@@ -339,6 +354,8 @@ class TaskPackageBuilder:
             repo_name=scan_report.repo_name,
             package_dir=str(pkg_dir),
             patch_verified=patch_verified,
+            solution_status="STATIC_PATCH_VERIFIED" if patch_verified else "MANUAL_REQUIRED",
+            test_status=test_status,
             files_written=files_written,
             warnings=warnings,
         )
@@ -357,7 +374,7 @@ def format_package_report(result: TaskPackageResult) -> str:
         f"  Severity: {result.severity} | Status: {result.epistemic_status}",
         f"  Target: {result.target} ({result.source_type})",
         f"  Output Directory: {result.package_dir}",
-        f"  Patch Verified: {'YES' if result.patch_verified else 'NO'}",
+        f"  Solution: {result.solution_status} | Test verification: {result.test_status}",
         f"  Artifacts ({len(result.files_written)}):",
     ]
     for f in result.files_written:

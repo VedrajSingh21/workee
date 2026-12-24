@@ -15,6 +15,16 @@ from task_factory.intelligence.github_ingest import is_github_url, validate_gith
 from .providers import BaseLanguageModelProvider, ChatMessage, ProviderResponse, ToolCall, ToolDefinition
 
 _URL_RE = re.compile(r"https://github\.com/[^\s<>\"')]+", re.IGNORECASE)
+# Exact read-only aliases make the documented interactive workflow reliable
+# even when the learned router abstains on a terse command.
+_READ_ONLY_ALIASES = {
+    "scan .": "scan_project", "explain .": "explain_project",
+    "quality .": "quality_check", "team audit": "team_audit",
+    "plan improvements": "plan_improvement",
+    "what should i fix first?": "plan_improvement",
+    "gaps": "gap_and_feature_analysis", "audience": "simulate_audience",
+    "test plan": "generate_local_tests", "show config": "show_config",
+}
 _APPLY_RE = re.compile(r"apply improvement ([a-f0-9]{64})(?: (with tests))?",re.IGNORECASE)
 
 
@@ -55,9 +65,15 @@ class WorkeeCoreProvider(BaseLanguageModelProvider):
                 return ProviderResponse(content="Exact plan application isn't available in this session.")
             return ProviderResponse(tool_calls=[ToolCall(call_id="core-explicit-plan",action_name="apply_improvement",
                                                         arguments={"plan_id":exact.group(1).lower(),"run_tests":bool(exact.group(2))})])
-        choice=self.router.predict(text)
-        if not choice.accepted or choice.action not in ROLE_ACTION.values():
+        alias=_READ_ONLY_ALIASES.get(text.casefold())
+        # A URL on its own is an explicit request for the read-only team audit.
+        if _URL_RE.fullmatch(text):
+            alias="team_audit"
+        choice=None if alias else self.router.predict(text)
+        if choice is not None and (not choice.accepted or choice.action not in ROLE_ACTION.values()):
             return ProviderResponse(content=f"{self.name} abstained ({choice.reason}; score {choice.confidence:.2f}). Ask for architecture, code quality, tests, gaps, simulated users, a team audit or an improvement preview. No tool was run.")
+        action=alias or (choice.action if choice else None)
+        assert action is not None
         target=self.session_state.get("active_target_label") or "."
         match=_URL_RE.search(text)
         try:
@@ -71,16 +87,15 @@ class WorkeeCoreProvider(BaseLanguageModelProvider):
                 validate_github_url(str(target))
         except ValueError:
             return ProviderResponse(content="Invalid GitHub repository URL. No action was run.")
-        action=choice.action
-        assert action is not None
         # Architecture and test generation tools are local-only. For a URL the
         # shared team audit provides both reports without executing cloned code.
-        if is_github_url(str(target)) and action in ("explain_project","generate_local_tests"):
+        if is_github_url(str(target)) and action in ("scan_project","explain_project","generate_local_tests"):
             action="team_audit"
         if action not in allowed:
-            return ProviderResponse(content=f"{self.name} selected {choice.owner}, but its tool isn't available. No action was run.")
-        arguments:dict[str,Any]={"target":str(target)}
+            return ProviderResponse(content=f"{self.name} selected {action}, but its tool isn't available. No action was run.")
+        arguments:dict[str,Any]={} if action=="show_config" else {"target":str(target)}
         if action=="generate_local_tests":
             arguments.update(write=False,run_tests=False)
-        return ProviderResponse(content=f"{self.name} routed to {choice.owner} ({choice.confidence:.2f}); read-only proposal.",
+        detail = f"{choice.owner} ({choice.confidence:.2f})" if choice else f"{action} (exact command)"
+        return ProviderResponse(content=f"{self.name} routed to {detail}; read-only proposal.",
                                 tool_calls=[ToolCall(call_id="core-role",action_name=action,arguments=arguments)])

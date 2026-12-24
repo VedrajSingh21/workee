@@ -18,7 +18,7 @@ workee quality [target] [--json] [--provider mock|gemini|github|copilot] [--run-
 workee test-gen [path] [--output-dir DIR] [--write] [--run] [--max-targets N] [--json]
 workee gaps [target] [--provider mock|gemini|github|copilot] [--json]
 workee audience [target] [--provider mock|gemini|github|copilot] [--json]
-workee cto [target] [--provider mock|gemini|github|copilot] [--model MODEL]
+workee cto [target] [--provider workee-core|mock|...] [--model MODEL] [--prompt REQUEST]
 workee package [target] [--output-dir DIR] [--finding-index N] [--provider mock|gemini|github|copilot] [--json]
 workee fix [path] [--issue KEYWORD] [--yes] [--provider mock|gemini|github|copilot|openai|openrouter|ollama] [--json]
 workee team [target] [--provider ...] [--run-tests] [--no-audience] [--json]
@@ -30,11 +30,11 @@ workee setup [--token TOKEN] [--backend copilot|github|gemini|openai|openrouter|
 - `workee scan`: Inspects a local project directory, detects languages, manifests, dependencies, entry points, Git state, and host tool versions, and runs Python AST analysis with explicit `CONFIRMED` / `INFERRED` / `UNKNOWN` boundaries.
 - `workee explain`: Synthesizes an evidence-backed explanation of purpose, technologies, architecture, directory organization, dependencies, likely execution flow, testing structure, and uncertainties.
 - `workee quality`: Runs report-only hygiene/unusual-file detection, Python AST + JS/TS static checks, and sandbox-verified fix diffs on a local path or `https://github.com/<owner>/<repo>` URL. Optional `--provider gemini` / `copilot` / `github` adds `INFERRED` semantic findings.
-- `workee test-gen`: Generates `pytest` unit, signature-contract, and negative tests for local Python modules (preview/sandbox-only by default; `--write` writes files, `--run` executes `pytest` and reports real results).
+- `workee test-gen`: Generates Python import/signature/negative/sample-call scaffolds. Preview is default; `--write` writes files, `--run` executes trusted local Python code with pytest. JS/TS export contract scaffolds are not executed by Workee.
 - `workee gaps`: Runs technical gap analysis (`CONFIRMED`) and prioritized real-world feature discovery (`INFERRED`) on a local folder or GitHub URL.
 - `workee audience`: Generates AI-simulated user personas (`[SIMULATED]`) to evaluate UX, workflows, and adoption barriers on a local folder or GitHub URL.
 - `workee cto`: Runs the four-specialist team on a local folder or GitHub URL once, prints an executive `[CTO Brief]`, and caches project, quality, test and gap evidence for follow-up Q&A. The selected local path is the tool boundary; a remote session cannot mutate local files.
-- `workee package`: Emits a complete, reproducible development task package (`instruction.md`, `task.toml`, `solution/`, `tests/`, `environment/`, `provenance.json`) from prioritized quality findings or technical gaps without modifying the target repo.
+- `workee package`: Emits an evidence-backed task handoff (`instruction.md`, `task.toml`, `solution/`, `tests/`, `environment/`, `provenance.json`) from prioritized quality findings or technical gaps. A report marks manual implementation, static-verified patch, unexecuted test scaffolds or manual tests explicitly; target source is not bundled.
 - `workee fix`: Runs a permission-gated Plan -> Diff -> Confirm -> Apply -> Verify loop on a local project, automatically rolling back edits if existing `pytest` checks fail.
 - `workee team`: Orchestrates Architect, Security & Quality, Test Engineer, and Product/Gap agents and a separate CTO coordinator. JSON includes `agent_reports`, `evidence`, `cto_agent` and prioritized actions.
 - `workee improve`: Read-only plan preview for the supplied project. Use `--apply` on a trusted local checkout to review and confirm exact diffs and optionally execute pytest via `--run-tests`; otherwise status is static-only, not behavior-verified. `--yes` explicitly authorizes the whole local plan for noninteractive application. GitHub URLs are never applied or executed.
@@ -42,7 +42,7 @@ workee setup [--token TOKEN] [--backend copilot|github|gemini|openai|openrouter|
 - `workee setup`: Saves your AI CTO token (`copilot`, `openai`, `openrouter`, `gemini`) or local `ollama` model once to `~/.workee/credentials.json` (`--clear` removes it).
 
 ### Conversational Agent (Default Entrypoint)
-Running `workee` with no arguments launches the interactive conversational terminal session (`MockProvider` offline by default; `GeminiProvider` when `--provider gemini` or `WORKEE_PROVIDER=gemini` with `GEMINI_API_KEY` set).
+Running `workee` with no arguments launches the local Workee Core role-routing session. Direct reports default to deterministic static analysis. Explicit `--provider` or operator-set `WORKEE_PROVIDER` opt into optional model services; ambient tokens alone do not select a provider.
 
 ```bash
 workee
@@ -56,7 +56,7 @@ workee agent -p "Inspect this workspace and summarize architecture risks"
 ### Agentic CTO workflow
 
 ```bash
-workee cto /path/to/your/local/repo --provider mock
+workee cto /path/to/your/local/repo
 # At workee>:
 # team audit
 # plan improvements
@@ -100,6 +100,7 @@ workee knowledge export
 workee --version
 workee config show
 workee config validate
+workee config validate --legacy  # only historical benchmark workspace
 workee help [command]
 ```
 
@@ -118,6 +119,6 @@ workee tasks list
 workee tasks info <task_id>
 ```
 
-## 2. Legacy & Future Extensions
+## 2. Release boundary
 
-All nine primary developer-intelligence capabilities (`scan`, `explain`, `quality`, `test-gen`, `gaps`, `audience`, `cto`, `package`, and `chat`) are now implemented in `cli.py`.
+The verified local workflow and its explicit limitations are described in [release readiness](RELEASE_READINESS.md). Historical benchmark commands are preserved for compatibility, not required by the default product.
