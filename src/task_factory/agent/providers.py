@@ -2047,6 +2047,9 @@ def get_provider(
             return WorkeeCoreProvider(CoreRouter.load(Path(path) if path else None))
         except (ValueError,OSError,ImportError,RuntimeError,TypeError,KeyError) as exc:
             raise ProviderError(f"Local Workee model unavailable: {exc}") from exc
+    if p_name not in ("mock", "test"):
+        from task_factory.intelligence.credentials import hydrate_env_from_saved_credentials
+        hydrate_env_from_saved_credentials()
     if p_name in ("gemini", "google"):
         return GeminiProvider(api_key=api_key, model_name=model_name, api_version=api_version)
     elif p_name in ("github", "github-models", "copilot"):

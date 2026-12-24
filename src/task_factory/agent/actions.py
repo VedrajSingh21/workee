@@ -70,10 +70,15 @@ class ActionRegistry:
     Never executes arbitrary commands. Enforces confirmation policy on mutations.
     """
 
-    def __init__(self, config: Optional[TaskFactoryConfig] = None, *, project_root: Optional[Path] = None, remote_read_only: bool = False):
+    def __init__(self, config: Optional[TaskFactoryConfig] = None, *, project_root: Optional[Path] = None, remote_read_only: bool = False,
+                 specialist_provider: str = "mock", specialist_key: Optional[str] = None,
+                 specialist_model: Optional[str] = None):
         self.config = config or load_config()
         self.project_root = project_root.resolve() if project_root is not None else None
         self.remote_read_only = remote_read_only
+        self.specialist_provider = specialist_provider
+        self.specialist_key = specialist_key
+        self.specialist_model = specialist_model
         self._improvement_plans: Dict[str, Any] = {}
 
     def get_tool_definitions(self) -> List[ToolDefinition]:
@@ -1089,7 +1094,8 @@ class ActionRegistry:
         from task_factory.intelligence import AgentTeamOrchestrator, format_team_report, is_github_url
         target = str(args.get("target") or ".")
         resolved = target if is_github_url(target) else str(self._resolve_permitted_workspace_path(target))
-        report = AgentTeamOrchestrator().run(resolved, provider_name="mock", run_tests=False)
+        report = AgentTeamOrchestrator().run(resolved, provider_name=self.specialist_provider,
+                                             api_key=self.specialist_key, model_name=self.specialist_model, run_tests=False)
         return ActionResult(action_name="team_audit", success=True, summary=format_team_report(report), data=report.to_dict())
 
     def _action_plan_improvement(self, args: Dict[str, Any]) -> ActionResult:
@@ -1134,11 +1140,10 @@ class ActionRegistry:
             clone_github_sandbox,
             format_quality_report,
             is_github_url,
-            resolve_quality_provider,
         )
 
         target = str(args.get("target") or ".").strip()
-        effective_provider = resolve_quality_provider(None)
+        effective_provider = self.specialist_provider
         scanner = ProjectScanner()
         analyzer = CodeQualityAnalyzer()
 
@@ -1150,7 +1155,7 @@ class ActionRegistry:
                     scan_report,
                     source_type="github",
                     target_label=target,
-                    provider_name=effective_provider,
+                    provider_name=effective_provider, api_key=self.specialist_key, model_name=self.specialist_model,
                     run_tests=False,
                 )
         else:
@@ -1161,7 +1166,7 @@ class ActionRegistry:
                 scan_report,
                 source_type="local",
                 target_label=target,
-                provider_name=effective_provider,
+                provider_name=effective_provider, api_key=self.specialist_key, model_name=self.specialist_model,
                 run_tests=False,
             )
 
@@ -1233,11 +1238,10 @@ class ActionRegistry:
             clone_github_sandbox,
             format_gaps_report,
             is_github_url,
-            resolve_quality_provider,
         )
 
         target = str(args.get("target") or ".").strip()
-        effective_provider = resolve_quality_provider(None)
+        effective_provider = self.specialist_provider
         scanner = ProjectScanner()
         qa = CodeQualityAnalyzer()
         ga = GapAndFeatureAnalyzer()
@@ -1246,12 +1250,12 @@ class ActionRegistry:
             with clone_github_sandbox(target) as (repo_dir, _owner, _repo):
                 scan_report = scanner.scan(repo_dir)
                 q_report = qa.analyze(repo_dir, scan_report, source_type="github", target_label=target, provider_name="mock", suggest_fixes=False)
-                report = ga.analyze(scan_report, q_report, source_type="github", target_label=target, provider_name=effective_provider)
+                report = ga.analyze(scan_report, q_report, source_type="github", target_label=target, provider_name=effective_provider, api_key=self.specialist_key, model_name=self.specialist_model)
         else:
             resolved = self._resolve_permitted_workspace_path(target)
             scan_report = scanner.scan(resolved)
             q_report = qa.analyze(Path(scan_report.project_root), scan_report, source_type="local", target_label=target, provider_name="mock", suggest_fixes=False)
-            report = ga.analyze(scan_report, q_report, source_type="local", target_label=target, provider_name=effective_provider)
+            report = ga.analyze(scan_report, q_report, source_type="local", target_label=target, provider_name=effective_provider, api_key=self.specialist_key, model_name=self.specialist_model)
 
         return ActionResult(
             action_name="gap_and_feature_analysis",
@@ -1269,11 +1273,10 @@ class ActionRegistry:
             clone_github_sandbox,
             format_audience_report,
             is_github_url,
-            resolve_quality_provider,
         )
 
         target = str(args.get("target") or ".").strip()
-        effective_provider = resolve_quality_provider(None)
+        effective_provider = self.specialist_provider
         scanner = ProjectScanner()
         qa = CodeQualityAnalyzer()
         ga = GapAndFeatureAnalyzer()
@@ -1284,13 +1287,13 @@ class ActionRegistry:
                 scan_report = scanner.scan(repo_dir)
                 q_report = qa.analyze(repo_dir, scan_report, source_type="github", target_label=target, provider_name="mock", suggest_fixes=False)
                 g_report = ga.analyze(scan_report, q_report, source_type="github", target_label=target, provider_name="mock")
-                report = ae.evaluate(scan_report, g_report, source_type="github", target_label=target, provider_name=effective_provider)
+                report = ae.evaluate(scan_report, g_report, source_type="github", target_label=target, provider_name=effective_provider, api_key=self.specialist_key, model_name=self.specialist_model)
         else:
             resolved = self._resolve_permitted_workspace_path(target)
             scan_report = scanner.scan(resolved)
             q_report = qa.analyze(Path(scan_report.project_root), scan_report, source_type="local", target_label=target, provider_name="mock", suggest_fixes=False)
             g_report = ga.analyze(scan_report, q_report, source_type="local", target_label=target, provider_name="mock")
-            report = ae.evaluate(scan_report, g_report, source_type="local", target_label=target, provider_name=effective_provider)
+            report = ae.evaluate(scan_report, g_report, source_type="local", target_label=target, provider_name=effective_provider, api_key=self.specialist_key, model_name=self.specialist_model)
 
         return ActionResult(
             action_name="simulate_audience",

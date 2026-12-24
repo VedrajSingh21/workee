@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## Executable local-first release milestone (2026-12-24)
+
+- Default CTO uses the trained local Core router; documented exact read-only aliases and single-prompt CTO mode.
+- Optional model providers require explicit selection, including when ambient service tokens exist.
+- First-run local configuration validates without historical benchmark directories; legacy validation remains available.
+- Removed tautological generated tests and fake passing package placeholders; manual packages report incomplete solution/test status and refuse stale output reuse.
+- Corrected JS/TS scaffold relative imports and Windows task metadata escaping; non-Python runner execution is not claimed.
+- Added installed-wheel end-to-end smoke gate on Windows and Linux, including rollback, PR severity and real-repository audit evidence.
+
 ## [Unreleased]
 
 ### Added

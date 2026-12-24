@@ -61,6 +61,24 @@ def resolve_quality_provider(
     return "mock"
 
 
+
+def select_cli_provider(
+    explicit_provider: Optional[str] = None,
+    api_key: Optional[str] = None,
+    *,
+    default: str = "mock",
+) -> str:
+    """Select a user-requested backend; ambient keys never opt into network AI.
+
+    Keep resolve_quality_provider for the legacy provider-discovery API.
+    The released CLI and specialist actions must be offline unless a backend
+    (or an explicit key) was selected by the operator.
+    """
+    name = (explicit_provider or os.environ.get("WORKEE_PROVIDER")
+            or os.environ.get("REPOMIND_PROVIDER")
+            or ("gemini" if api_key else default)).strip().lower() or default
+    return resolve_quality_provider(name, api_key)
+
 def _select_candidate_files(
     root: Path,
     scan_report: ProjectScanReport,

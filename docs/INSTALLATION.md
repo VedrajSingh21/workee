@@ -53,7 +53,7 @@ pipx ensurepath
 
 ### Step 2.2: Install Workee from Source Repository
 
-Because the repository is currently private (or before public PyPI release), install directly from the cloned repository or repository URL:
+The repository is public but Workee is not published to PyPI; install directly from the cloned repository or repository URL:
 
 ```bash
 # 1. Clone the repository
@@ -105,21 +105,11 @@ python -m pip install -e ".[agent,dev]"
 
 ---
 
-## 4. Package Publication Notice & Distinction
+## 4. Distribution and verified baseline
 
-> [!IMPORTANT]
-> **Repository Privacy & PyPI Publication Distinction:**
-> The repository `VedrajSingh21/workee` is currently **private**.
-> The public command `pipx install workee` from the PyPI index will **not** work until the package is officially published to PyPI.
-> Users and evaluators must install from the cloned source directory (`pipx install .`) as shown above.
+Install from the public GitHub repository or a locally built wheel, not from an unverified PyPI package with a similar name. The supported release gate runs on Linux and Windows with Python 3.12; other OS/Python combinations are not certified by that gate.
 
-### Future PyPI Publication Requirements:
-1. Register project name `repomind` (or `coding-task-factory`) on PyPI.
-2. Build verified sdist and wheel: `python -m build` or `uv build`.
-3. Check distribution with `twine check dist/*`.
-4. Upload artifacts using trusted GitHub Actions or PyPI API tokens: `twine upload dist/*`.
-
----
+The default CTO uses the bundled Workee Core model. No API key or model downloads are required. Optional external model providers must be selected explicitly; provider availability and cost are separate from the offline release.
 
 ## 5. First-Run & Verification
 
@@ -136,7 +126,7 @@ workee
 workee chat
 ```
 
-### 3. Run Direct Factory Commands
+### 3. Run the local developer-intelligence workflow
 ```bash
 # Show configuration
 workee config show
@@ -144,8 +134,13 @@ workee config show
 # Validate configuration integrity
 workee config validate
 
-# List packaged benchmark tasks
-workee tasks list
+# Inspect a trusted project
+workee team .
+workee improve .
+workee cto . --prompt "team audit"
+
+# Optional historical Click benchmark validation
+# workee config validate --legacy
 ```
 
 ---

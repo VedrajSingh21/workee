@@ -2,7 +2,7 @@
 Automatic Test Case Generation & Execution Engine (`workee test-gen`).
 
 Inspects Python modules using `PythonASTParser`, generates runnable `pytest`
-unit, boundary, and negative test cases, and optionally executes them via
+import, signature, sample-call and negative tests, and optionally executes them via
 `pytest` (`shell=False`) to report actual pass/fail results.
 """
 
@@ -150,11 +150,12 @@ def _render_function_tests(mod_name: str, fn: FunctionSymbol) -> List[str]:
         if can_call and len(required_params) > 0:
             arg_str = ", ".join(sample_args)
             lines.append(f"def test_{safe_fn}_accepts_typed_inputs():")
-            lines.append(f"    result = target_mod.{safe_fn}({arg_str})")
             if fn.signature.return_annotation and fn.signature.return_annotation.strip() in {"int", "str", "bool", "float", "list", "dict"}:
+                lines.append(f"    result = target_mod.{safe_fn}({arg_str})")
                 lines.append(f"    assert isinstance(result, {fn.signature.return_annotation.strip()})")
             else:
-                lines.append("    assert result is not None or result is None")
+                lines.append("    # Sample-call smoke only; no expected result is known.")
+                lines.append(f"    target_mod.{safe_fn}({arg_str})")
             lines.append("")
 
     return lines
@@ -216,7 +217,7 @@ def _synthesize_module_tests(inv: ModuleInventory, mod_name: str) -> Optional[Ge
     )
 
 
-def _synthesize_js_module_tests(inv: JSModuleInventory) -> Optional[GeneratedTestFile]:
+def _synthesize_js_module_tests(inv: JSModuleInventory, import_target: str) -> Optional[GeneratedTestFile]:
     """Generate a node:test-compatible test file for exported JS/TS symbols."""
     exported_funcs = [f for f in inv.functions if f.is_exported]
     exported_classes = [c for c in inv.classes if c.is_exported]
@@ -226,7 +227,6 @@ def _synthesize_js_module_tests(inv: JSModuleInventory) -> Optional[GeneratedTes
     is_ts = inv.language == "TypeScript"
     ext = ".test.ts" if is_ts else ".test.mjs"
     stem = re.sub(r"[^A-Za-z0-9_]+", "_", Path(inv.file_path).stem).strip("_") or "module"
-    import_target = "./" + inv.file_path.replace("\\", "/")
 
     lines = [
         f"// Auto-generated test suite for {inv.file_path} ({inv.language})",
@@ -245,19 +245,6 @@ def _synthesize_js_module_tests(inv: JSModuleInventory) -> Optional[GeneratedTes
             "});",
             "",
         ])
-        if fn.parameters:
-            test_count += 1
-            null_args = ", ".join("undefined" for _ in fn.parameters)
-            lines.extend([
-                f"test('{fn.name} handles undefined/edge inputs without unexpected crash', () => {{",
-                "  try {",
-                f"    targetMod.{fn.name}({null_args});",
-                "  } catch (err) {",
-                "    assert.ok(err instanceof Error);",
-                "  }",
-                "});",
-                "",
-            ])
 
     for cls in exported_classes[:5]:
         test_count += 1
@@ -344,10 +331,22 @@ class LocalTestGenerator:
                 js_inv = js_parser.parse_file(fpath, mod.rel_path, mod.module_name, mod.language)
                 if js_inv.parsing_status != "SUCCESS":
                     continue
-                gen_file = _synthesize_js_module_tests(js_inv)
+                # Preview follows the default destination; written scaffolds use
+                # the actual destination so imports resolve after moving out of src.
+                destination = output_dir or (root / "tests" / "generated")
+                try:
+                    target_import = os.path.relpath(fpath, destination).replace(os.sep, "/")
+                except ValueError:
+                    warnings.append(f"Cannot construct relative module import for {mod.rel_path}; skipped.")
+                    continue
+                if not target_import.startswith("."):
+                    target_import = "./" + target_import
+                gen_file = _synthesize_js_module_tests(js_inv, target_import)
             if gen_file is not None:
                 generated.append(gen_file)
 
+        if any(gf.test_file_name.endswith((".mjs", ".ts")) for gf in generated):
+            warnings.append("JS/TS export contract scaffolds are not executed by Workee; use the project's configured Node/TypeScript runner.")
         if not generated:
             has_js_ts = any(m.language in {"JavaScript", "TypeScript"} for m in scan_report.modules)
             warnings.append(
@@ -391,7 +390,7 @@ class LocalTestGenerator:
             if generated:
                 return TestRunResult(
                     status="SKIPPED",
-                    summary="Generated JS/TS test files require Node/Vitest/Jest to execute.",
+                    summary="Generated JS/TS export-contract scaffolds require the project’s Node/TypeScript runner; Workee did not execute them.",
                 )
             return TestRunResult(status="SKIPPED", summary="No generated test files to execute.")
 

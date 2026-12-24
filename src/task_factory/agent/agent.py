@@ -504,9 +504,12 @@ def run_agent_repl(
     from task_factory.intelligence.github_ingest import is_github_url
     remote = bool(initial_target_label and is_github_url(initial_target_label))
     selected_root = Path(initial_target_label).resolve() if initial_target_label and not remote else None
-    if not initial_target_label and not cfg.config_source:
+    if not initial_target_label and (not cfg.config_source or provider_name in ("workee-core", "core", "workee-neural")):
         selected_root = Path.cwd().resolve()
-    registry = ActionRegistry(config=cfg, project_root=selected_root, remote_read_only=remote)
+    specialist_provider = "mock" if provider_name in ("workee-core", "core", "workee-neural", "mock", "test") else provider_name
+    registry = ActionRegistry(config=cfg, project_root=selected_root, remote_read_only=remote,
+                              specialist_provider=specialist_provider, specialist_key=api_key,
+                              specialist_model=model_name)
     session = AgentSession(
         provider=provider,
         registry=registry,
@@ -516,6 +519,7 @@ def run_agent_repl(
     )
     if hasattr(provider, "session_state"):
         provider.session_state = session._build_session_state()
+    learned_local = provider_name in ("workee-core", "core", "workee-neural")
 
     def interactive_confirm(prompt: str) -> bool:
         sys.stdout.write(prompt)
@@ -529,12 +533,14 @@ def run_agent_repl(
     try:
         if single_prompt:
             # Non-interactive single query: pass confirm_callback=None so mutation actions safely reject
+            if intro_brief:
+                print(intro_brief)
             reply = session.send_user_message(single_prompt, confirm_callback=None)
             print(reply)
             return 0
 
         cto_status = (
-            "Workee AI CTO Status: Offline Static Mode (run 'workee setup' to enable full AI CTO)"
+            "Workee AI CTO Status: Offline Static Mode (deterministic tools)"
             if provider_name == "mock"
             else ("Workee AI CTO Status: Local Learned Routing" if provider_name in ("workee-core","core","workee-neural") else "Workee AI CTO Status: Online")
         )
@@ -586,6 +592,17 @@ def run_agent_repl(
                         "    - Any state-modifying action requires explicit confirmation [y/N].\n"
                         "    - Arbitrary shell execution is strictly disallowed.\n"
                     )
+                    if learned_local:
+                        help_text = (
+                            "\nWorkee Interactive Conversational Session Help:\n"
+                            "  Local learned routing: scan ., explain ., quality ., team audit,\n"
+                            "  test plan, gaps, audience, plan improvements, show config.\n"
+                            "  Or ask a natural-language repository question; uncertain requests abstain.\n"
+                            "  Paste a public GitHub URL for a read-only audit.\n"
+                            "  Apply only an exact previously previewed plan: apply improvement <PLAN_ID> with tests\n"
+                            "  help / commands / status / clear / exit\n"
+                            "  Local changes require review. Remote repositories never execute code.\n"
+                        )
                     print(help_text)
                     continue
                 if lower_line == "commands":
@@ -605,6 +622,14 @@ def run_agent_repl(
                         "  stage_project_change  Stage proposed new files and edits in memory\n"
                         "  apply_improvement   Confirmed, previously reviewed local plan\n"
                     )
+                    if learned_local:
+                        commands_text = (
+                            "\nWorkee — Available Actions:\n"
+                            "  scan . / explain . / quality . / team audit / test plan\n"
+                            "  gaps / audience / plan improvements / show config\n"
+                            "  apply improvement <PLAN_ID> [with tests] (trusted local, confirmed)\n"
+                            "  No arbitrary shell or general code generation.\n"
+                        )
                     print(commands_text)
                     continue
                 if lower_line == "status":

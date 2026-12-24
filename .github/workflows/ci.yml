@@ -75,3 +75,10 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           python tests/ci/test_workflow_verifier.py
+
+      - name: Build wheel and verify installed release
+        run: |
+          python -m pip wheel . --no-deps --wheel-dir release-wheel
+          python -c "import pathlib, subprocess, sys; wheels=list(pathlib.Path('release-wheel').glob('*.whl')); assert len(wheels)==1; subprocess.check_call([sys.executable,'-m','pip','install','--force-reinstall','--no-deps',str(wheels[0])])"
+          python -m pip check
+          python scripts/verify_release.py

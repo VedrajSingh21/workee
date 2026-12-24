@@ -23,10 +23,13 @@ def get_credentials_path() -> Path:
 
 def load_saved_credentials() -> Dict[str, str]:
     """Load saved credentials safely without raising on missing or malformed files."""
-    path = get_credentials_path()
-    if not path.is_file():
-        return {}
     try:
+        # Service accounts and sanitized Windows environments may have no
+        # resolvable home directory. Saved credentials are optional; never
+        # fall back to a repository-relative credentials file.
+        path = get_credentials_path()
+        if not path.is_file():
+            return {}
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             return {}
@@ -35,7 +38,7 @@ def load_saved_credentials() -> Dict[str, str]:
             for k, v in data.items()
             if isinstance(k, str) and isinstance(v, str) and v.strip()
         }
-    except (OSError, json.JSONDecodeError):
+    except (OSError, RuntimeError, ValueError):
         return {}
 
 

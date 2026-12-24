@@ -209,7 +209,7 @@ class CodeQualityAnalyzer:
         findings.extend(analyze_js_ts_quality(root, scan_report, QualityFinding))
         findings.extend(analyze_go_quality(root, scan_report, QualityFinding))
 
-        llm_status = "SKIPPED_OFFLINE (deterministic checks only; set GITHUB_TOKEN or GEMINI_API_KEY for AI review)"
+        llm_status = "SKIPPED_OFFLINE (deterministic checks only; select an explicit --provider for optional AI review)"
         llm_patches: List[SuggestedPatch] = []
         if provider_name in LLM_PROVIDER_NAMES:
             llm_findings, llm_patches, llm_status = LLMCodeQualityReviewer().review(
