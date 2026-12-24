@@ -1,0 +1,8 @@
+# Keep model training fingerprints and exported JSON byte-identical on Windows.
+src/task_factory/model/data/*.jsonl text eol=lf
+src/task_factory/model/artifacts/*.json text eol=lf
+src/task_factory/model/artifacts/neural/*.json text eol=lf
+src/task_factory/model/artifacts/neural/LICENSE text eol=lf
+src/task_factory/model/artifacts/neural/NOTICE text eol=lf
+# Safetensors are binary weights; never run text conversion.
+src/task_factory/model/artifacts/neural/*.safetensors binary

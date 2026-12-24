@@ -62,14 +62,24 @@ def vectorize(text: str, vocabulary: dict[str, int], idf: list[float]) -> dict[i
     return {idx: val / norm for idx, val in values.items()} if norm else {}
 
 
+def _canonical_text_bytes(raw: bytes) -> bytes:
+    """Canonical LF bytes for model JSON and JSONL provenance.
+
+    Git's Windows checkout conversion may introduce CRLF even in otherwise
+    identical training records. Normalize only the textual model resources,
+    never the binary safetensors weights. Escaped JSON newlines are unchanged.
+    """
+    return raw.replace(b"\r\n", b"\n")
+
+
 def artifact_bytes() -> bytes:
-    return files("task_factory.model").joinpath("artifacts/core.json").read_bytes()
+    return _canonical_text_bytes(files("task_factory.model").joinpath("artifacts/core.json").read_bytes())
 
 
 def dataset_bytes(split: str) -> bytes:
     if split not in ("train", "validation", "test"):
         raise ValueError("Unknown dataset partition.")
-    return files("task_factory.model").joinpath(f"data/{split}.jsonl").read_bytes()
+    return _canonical_text_bytes(files("task_factory.model").joinpath(f"data/{split}.jsonl").read_bytes())
 
 
 def dataset(split: str) -> list[dict[str, Any]]:

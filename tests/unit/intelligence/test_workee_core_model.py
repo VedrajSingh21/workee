@@ -95,3 +95,24 @@ def test_neural_provider_requires_real_local_base(monkeypatch):
     monkeypatch.delenv("WORKEE_NEURAL_BASE",raising=False)
     with pytest.raises(ProviderError,match="base directory"):
         get_provider("workee-neural")
+
+
+
+def test_windows_crlf_checkout_preserves_provenance_and_exact_retraining(tmp_path: Path, monkeypatch):
+    from task_factory.model import router
+    expected_artifact = artifact_bytes()
+    expected_fingerprint = data_fingerprint()
+    resources = tmp_path / "resources"
+    (resources / "artifacts").mkdir(parents=True)
+    (resources / "data").mkdir()
+    (resources / "artifacts" / "core.json").write_bytes(expected_artifact.replace(b"\n", b"\r\n"))
+    for split in ("train", "validation", "test"):
+        canonical = router.dataset_bytes(split)
+        (resources / "data" / f"{split}.jsonl").write_bytes(canonical.replace(b"\n", b"\r\n"))
+    monkeypatch.setattr(router, "files", lambda _name: resources)
+    assert data_fingerprint() == expected_fingerprint
+    assert artifact_bytes() == expected_artifact
+    artifact = tmp_path / "retrained.json"
+    save_model(artifact, train())
+    assert artifact.read_bytes() == expected_artifact
+    assert evaluate(CoreRouter.load(), router.dataset("test")) == CoreRouter.load().metadata["heldout_test"]
