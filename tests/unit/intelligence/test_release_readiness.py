@@ -10,7 +10,7 @@ import pytest
 from task_factory.agent.actions import ActionRegistry
 from task_factory.agent.agent import AgentSession
 from task_factory.agent.local_core_provider import WorkeeCoreProvider
-from task_factory.agent.providers import ChatMessage
+from task_factory.agent.providers import ChatMessage, ProviderError, get_provider
 from task_factory.cli import main
 from task_factory.config import TaskFactoryConfig
 from task_factory.intelligence import LocalTestGenerator, ProjectScanner, TaskPackageBuilder
@@ -107,3 +107,25 @@ def test_js_written_scaffold_imports_actual_module(tmp_path):
     assert "../../../src/math.js" in contents
     assert "undefined/edge inputs" not in contents
     assert "export contract scaffolds" in " ".join(result.warnings)
+
+
+def test_optional_credentials_without_home_fail_closed(monkeypatch, tmp_path):
+    from task_factory.intelligence.credentials import load_saved_credentials
+
+    def missing_home():
+        raise RuntimeError("Could not determine home directory.")
+
+    monkeypatch.setattr(Path, "home", staticmethod(missing_home))
+    monkeypatch.delenv("WORKEE_CREDENTIALS_FILE", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    assert load_saved_credentials() == {}
+    with pytest.raises(ProviderError, match="API key"):
+        get_provider("gemini")
+
+    # Explicit, user-selected credentials are still supported without HOME.
+    override = tmp_path / "credentials.json"
+    override.write_text('{"ollama_model":"local-test-model"}', encoding="utf-8")
+    monkeypatch.setenv("WORKEE_CREDENTIALS_FILE", str(override))
+    assert load_saved_credentials() == {"ollama_model": "local-test-model"}
+    override.write_bytes(b"\xff\xfe")
+    assert load_saved_credentials() == {}
