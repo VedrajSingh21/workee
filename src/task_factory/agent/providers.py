@@ -364,7 +364,7 @@ class MockProvider(BaseLanguageModelProvider):
                     tool_calls=[],
                 )
 
-            if action_name in ("get_progress", "quality_check", "scan_project", "explain_project", "generate_local_tests", "gap_and_feature_analysis", "simulate_audience"):
+            if action_name in ("get_progress", "quality_check", "scan_project", "explain_project", "generate_local_tests", "gap_and_feature_analysis", "simulate_audience", "team_audit", "plan_improvement", "apply_improvement"):
                 return ProviderResponse(content=summary_text, tool_calls=[])
 
             if action_name == "review_workspace":
@@ -525,6 +525,14 @@ class MockProvider(BaseLanguageModelProvider):
                 break
 
         gh_match = re.search(r"https://github\.com/[^\s<>\"')]+", raw_user_msg, flags=re.IGNORECASE)
+        # Deterministic offline routes to the same real registered agents.
+        if last_msg.startswith(("team audit", "run team", "team review", "plan improvements", "improvement plan")):
+            target = gh_match.group(0).rstrip(".,;:!?") if gh_match else (self.session_state.get("active_target_label") or ".")
+            action = "plan_improvement" if last_msg.startswith(("plan improvements", "improvement plan")) else "team_audit"
+            return ProviderResponse(content=None, tool_calls=[ToolCall(call_id="offline_cto_plan",action_name=action,arguments={"target":target})])
+        match_plan = re.fullmatch(r"apply improvement ([a-f0-9]{64})(?: (with tests))?", last_msg)
+        if match_plan:
+            return ProviderResponse(content=None, tool_calls=[ToolCall(call_id="offline_cto_apply",action_name="apply_improvement",arguments={"plan_id":match_plan.group(1),"run_tests":bool(match_plan.group(2))})])
         if gh_match:
             gh_url = gh_match.group(0).rstrip(".,;:!?")
             return ProviderResponse(
@@ -553,7 +561,7 @@ class MockProvider(BaseLanguageModelProvider):
         if last_msg in ("test-gen", "generate tests for this project", "generate local tests"):
             return ProviderResponse(
                 content=None,
-                tool_calls=[ToolCall(call_id="mock_testgen", action_name="generate_local_tests", arguments={"target": ".", "run_tests": True})],
+                tool_calls=[ToolCall(call_id="mock_testgen", action_name="generate_local_tests", arguments={"target": ".", "run_tests": False})],
             )
 
         if last_msg in ("gaps", "gaps .", "gap analysis", "technical gaps", "recommend features"):

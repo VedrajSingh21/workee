@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [Unreleased]
+
+### Added
+- Unified specialist evidence and CTO coordinator output for `workee team` and interactive `workee cto`.
+- `workee improve` read-only plan and reviewed bounded local application, missing test and documentation scaffolds, optional pytest verification, conflict-aware rollback.
+- Conversational team audit, plan, inferred feature staging and exact-plan application actions.
+
+### Fixed
+- Explicit workspace confinement and invalid ancestor Git marker handling; remote CTO sessions cannot edit local projects.
+- All configured model backends route through specialist inference paths with their own model defaults.
+- Remote GitHub audits cannot run cloned code; inferred and sensitive/unsafe patch paths are excluded from automated deterministic application.
+
 ## [0.1.0] - 2026-12-22
 
 ### Added

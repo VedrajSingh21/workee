@@ -53,6 +53,8 @@ class TeamReport:
     prioritized_action_plan: List[str] = field(default_factory=list)
     cto_summary: str = ""
     warnings: List[str] = field(default_factory=list)
+    evidence: Dict[str, Any] = field(default_factory=dict)
+    cto_agent: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -65,6 +67,8 @@ class TeamReport:
             "prioritized_action_plan": list(self.prioritized_action_plan),
             "cto_summary": self.cto_summary,
             "warnings": list(self.warnings),
+            "evidence": self.evidence,
+            "cto_agent": self.cto_agent,
         }
 
 
@@ -82,11 +86,14 @@ class AgentTeamOrchestrator:
         model_name: Optional[str] = None,
         run_tests: bool = False,
         include_audience: bool = True,
+        include_patches: bool = False,
         max_files: int = 2000,
         max_depth: int = 12,
     ) -> TeamReport:
         target_str = str(target)
         if is_github_url(target_str):
+            if run_tests:
+                raise ValueError("GitHub URL audits are read-only. Clone and inspect a trusted local checkout before executing tests.")
             with clone_github_sandbox(target_str) as (repo_dir, _owner, _repo):
                 return self._run_on_root(
                     repo_dir=repo_dir,
@@ -97,6 +104,7 @@ class AgentTeamOrchestrator:
                     model_name=model_name,
                     run_tests=run_tests,
                     include_audience=include_audience,
+                    include_patches=include_patches,
                     max_files=max_files,
                     max_depth=max_depth,
                 )
@@ -112,6 +120,7 @@ class AgentTeamOrchestrator:
             model_name=model_name,
             run_tests=run_tests,
             include_audience=include_audience,
+            include_patches=include_patches,
             max_files=max_files,
             max_depth=max_depth,
             pre_scan=scan_report,
@@ -128,6 +137,7 @@ class AgentTeamOrchestrator:
         model_name: Optional[str],
         run_tests: bool,
         include_audience: bool,
+        include_patches: bool,
         max_files: int,
         max_depth: int,
         pre_scan: Any = None,
@@ -146,7 +156,7 @@ class AgentTeamOrchestrator:
                 provider_name=provider_name,
                 api_key=api_key,
                 model_name=model_name,
-                suggest_fixes=False,
+                suggest_fixes=include_patches,
             )
             f_tests = pool.submit(
                 LocalTestGenerator().generate,
@@ -202,7 +212,7 @@ class AgentTeamOrchestrator:
         quality_summary = AgentRoleSummary(
             agent_name="Security & Quality Agent",
             role="Bug, Secret & Complexity Audit",
-            epistemic_status="CONFIRMED" if provider_name == "mock" else "MIXED",
+            epistemic_status="MIXED" if any(f.status == "INFERRED" for f in quality_report.findings) else "CONFIRMED",
             summary=(
                 f"{len(quality_report.findings)} finding(s) "
                 f"(CRITICAL={counts.get('CRITICAL', 0)}, HIGH={counts.get('HIGH', 0)}, "
@@ -276,7 +286,26 @@ class AgentTeamOrchestrator:
             agent_reports=[architect_summary, quality_summary, test_summary, strategist_summary],
             prioritized_action_plan=action_plan,
             cto_summary=cto_summary,
-            warnings=list(quality_report.warnings) + list(test_report.warnings),
+            warnings=list(dict.fromkeys(list(scan_report.warnings) + list(quality_report.warnings) + list(test_report.warnings) + list(gaps_report.warnings))),
+            evidence={
+                "scan_project": scan_report.to_dict(),
+                "explain_project": explain_report.to_dict(),
+                "quality_check": quality_report.to_dict(),
+                "generate_local_tests": test_report.to_dict(),
+                "gap_and_feature_analysis": gaps_report.to_dict(),
+                **({"simulate_audience": audience_report.to_dict()} if audience_report is not None else {}),
+            },
+            cto_agent={
+                "agent_name": "AI CTO",
+                "role": "Coordinate specialist evidence and prioritize changes",
+                "status": "PLAN_READY",
+                "execution": "read_only",
+                "quality_provider_status": quality_report.llm_review_status,
+                "gap_provider_status": gaps_report.llm_status,
+                "generated_test_status": test_report.execution.status,
+                "audience_status": "SIMULATED" if audience_report is not None else "NOT_RUN",
+                "next_step": "Use workee improve to preview concrete changes; no edits made by team.",
+            },
         )
 
 
@@ -295,6 +324,7 @@ def format_team_report(report: TeamReport) -> str:
             lines.append(f"    * {h}")
         lines.append("")
 
+    lines.append("[AI CTO — Coordinator] (PLAN_READY; read-only)")
     lines.append("Prioritized CTO Action Plan:")
     for idx, step in enumerate(report.prioritized_action_plan, start=1):
         lines.append(f"  {idx}. {step}")

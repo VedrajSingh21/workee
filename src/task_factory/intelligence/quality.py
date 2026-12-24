@@ -20,7 +20,7 @@ from task_factory.agent.knowledge_models import redact_secrets_in_text
 
 from .go_analyzer import analyze_go_quality
 from .js_analyzer import analyze_js_ts_quality
-from .llm_reviewer import LLMCodeQualityReviewer
+from .llm_reviewer import LLMCodeQualityReviewer, LLM_PROVIDER_NAMES
 from .models import ProjectScanReport
 from .patch_verifier import SuggestedPatch, synthesize_and_verify_patches
 
@@ -202,6 +202,8 @@ class CodeQualityAnalyzer:
         run_tests: bool = False,
         suggest_fixes: bool = True,
     ) -> CodeQualityReport:
+        if source_type == "github" and run_tests:
+            raise ValueError("GitHub URL audits are read-only; use a trusted local checkout for test execution.")
         unusual = self._detect_unusual_files(root, scan_report)
         findings = self._analyze_python_ast_quality(root, scan_report)
         findings.extend(analyze_js_ts_quality(root, scan_report, QualityFinding))
@@ -209,7 +211,7 @@ class CodeQualityAnalyzer:
 
         llm_status = "SKIPPED_OFFLINE (deterministic checks only; set GITHUB_TOKEN or GEMINI_API_KEY for AI review)"
         llm_patches: List[SuggestedPatch] = []
-        if provider_name in ("gemini", "github", "copilot", "github-models"):
+        if provider_name in LLM_PROVIDER_NAMES:
             llm_findings, llm_patches, llm_status = LLMCodeQualityReviewer().review(
                 root,
                 scan_report,
