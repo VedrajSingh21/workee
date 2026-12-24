@@ -67,6 +67,23 @@ The CTO may call `team_audit` for the complete specialist report and `plan_impro
 
 The direct `improve` command automatically proposes only bounded deterministic Python fixes and safe missing-project scaffolds, not arbitrary unreviewed feature development. Other recommendations remain manual until a reviewed implementation is staged. `--provider mock` is deterministic/offline, not live model inference; configured Gemini, GitHub Models, OpenAI, OpenRouter and Ollama providers can supply inferred review, feature and simulated-audience reasoning. Their availability/cost depends on the user's own configuration.
 
+### Local learned model
+
+```bash
+workee model report
+workee model route "<request>" [--artifact PATH]
+workee model evaluate [--artifact PATH]
+workee model train --output PATH
+workee cto [target] --provider workee-core
+workee chat --provider workee-core
+workee model neural-report
+workee model neural-route "<request>" --base LOCAL_MODEL_DIRECTORY [--adapter PATH]
+workee model neural-evaluate --base LOCAL_MODEL_DIRECTORY [--adapter PATH]
+workee cto [target] --provider workee-neural --model LOCAL_MODEL_DIRECTORY
+```
+
+The Core classifier uses a shipped trained artifact (no new runtime dependencies). The neural route uses an optional local LoRA adapter with separately supplied pinned base weights. Neither assigns execution authority or general coding capability; the model's output is constrained to a fixed read-only role mapping, with abstention when uncertain. See [model card](model/MODEL_CARD.md).
+
 ### Workspace & Knowledge Commands
 ```bash
 workee knowledge stats

@@ -1,0 +1,406 @@
+{
+  "base_model": "HuggingFaceTB/SmolLM2-135M-Instruct",
+  "base_revision": "12fd25f77366fa6b3b4b768ec3050bf629380bac",
+  "base_safetensors_sha256": "5af571cbf074e6d21a03528d2330792e532ca608f24ac70a143f6b369968ab8c",
+  "dataset_sha256": "48e95b7e0f338dfab3ec231e75352aac9bd2fe0f2680dc7d52411c49c67d4284",
+  "training_examples": 176,
+  "validation_examples": 40,
+  "test_examples": 56,
+  "method": "LoRA supervised constrained next-token role classification",
+  "trainable_parameters": 460800,
+  "total_parameters": 134975808,
+  "seed": 42,
+  "dtype": "torch.bfloat16",
+  "batch_size": 8,
+  "learning_rate": 0.002,
+  "epochs": [
+    {
+      "epoch": 1,
+      "train_loss": 2.157512,
+      "validation_loss": 1.882484,
+      "validation_accuracy": 0.375
+    },
+    {
+      "epoch": 2,
+      "train_loss": 1.27862,
+      "validation_loss": 1.019226,
+      "validation_accuracy": 0.65
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.467485,
+      "validation_loss": 0.763807,
+      "validation_accuracy": 0.75
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.210937,
+      "validation_loss": 0.650611,
+      "validation_accuracy": 0.775
+    }
+  ],
+  "validation_threshold": 0.9,
+  "base_validation": {
+    "examples": 40,
+    "accuracy": 0.075,
+    "correct": 3,
+    "accepted": 2,
+    "accepted_precision": 0.0,
+    "out_of_scope_actions_proposed": 1,
+    "confusion_matrix": {
+      "architecture": {
+        "architecture": 2,
+        "quality": 0,
+        "tests": 0,
+        "gaps": 0,
+        "audience": 0,
+        "team": 0,
+        "improve": 3,
+        "other": 0
+      },
+      "quality": {
+        "architecture": 4,
+        "quality": 0,
+        "tests": 0,
+        "gaps": 0,
+        "audience": 0,
+        "team": 0,
+        "improve": 1,
+        "other": 0
+      },
+      "tests": {
+        "architecture": 4,
+        "quality": 0,
+        "tests": 0,
+        "gaps": 0,
+        "audience": 0,
+        "team": 0,
+        "improve": 1,
+        "other": 0
+      },
+      "gaps": {
+        "architecture": 1,
+        "quality": 0,
+        "tests": 0,
+        "gaps": 0,
+        "audience": 0,
+        "team": 0,
+        "improve": 4,
+        "other": 0
+      },
+      "audience": {
+        "architecture": 2,
+        "quality": 0,
+        "tests": 0,
+        "gaps": 0,
+        "audience": 0,
+        "team": 0,
+        "improve": 3,
+        "other": 0
+      },
+      "team": {
+        "architecture": 3,
+        "quality": 0,
+        "tests": 0,
+        "gaps": 0,
+        "audience": 0,
+        "team": 0,
+        "improve": 2,
+        "other": 0
+      },
+      "improve": {
+        "architecture": 4,
+        "quality": 0,
+        "tests": 0,
+        "gaps": 0,
+        "audience": 0,
+        "team": 0,
+        "improve": 1,
+        "other": 0
+      },
+      "other": {
+        "architecture": 0,
+        "quality": 0,
+        "tests": 0,
+        "gaps": 0,
+        "audience": 0,
+        "team": 0,
+        "improve": 5,
+        "other": 0
+      }
+    }
+  },
+  "adapter_validation": {
+    "examples": 40,
+    "accuracy": 0.775,
+    "correct": 31,
+    "accepted": 22,
+    "accepted_precision": 0.954545,
+    "out_of_scope_actions_proposed": 0,
+    "confusion_matrix": {
+      "architecture": {
+        "architecture": 4,
+        "quality": 0,
+        "tests": 0,
+        "gaps": 0,
+        "audience": 0,
+        "team": 1,
+        "improve": 0,
+        "other": 0
+      },
+      "quality": {
+        "architecture": 0,
+        "quality": 4,
+        "tests": 0,
+        "gaps": 0,
+        "audience": 1,
+        "team": 0,
+        "improve": 0,
+        "other": 0
+      },
+      "tests": {
+        "architecture": 1,
+        "quality": 1,
+        "tests": 3,
+        "gaps": 0,
+        "audience": 0,
+        "team": 0,
+        "improve": 0,
+        "other": 0
+      },
+      "gaps": {
+        "architecture": 0,
+        "quality": 0,
+        "tests": 0,
+        "gaps": 4,
+        "audience": 1,
+        "team": 0,
+        "improve": 0,
+        "other": 0
+      },
+      "audience": {
+        "architecture": 0,
+        "quality": 0,
+        "tests": 0,
+        "gaps": 1,
+        "audience": 4,
+        "team": 0,
+        "improve": 0,
+        "other": 0
+      },
+      "team": {
+        "architecture": 1,
+        "quality": 0,
+        "tests": 0,
+        "gaps": 0,
+        "audience": 0,
+        "team": 4,
+        "improve": 0,
+        "other": 0
+      },
+      "improve": {
+        "architecture": 0,
+        "quality": 0,
+        "tests": 0,
+        "gaps": 1,
+        "audience": 0,
+        "team": 0,
+        "improve": 4,
+        "other": 0
+      },
+      "other": {
+        "architecture": 0,
+        "quality": 1,
+        "tests": 0,
+        "gaps": 0,
+        "audience": 0,
+        "team": 0,
+        "improve": 0,
+        "other": 4
+      }
+    }
+  },
+  "base_test": {
+    "examples": 56,
+    "accuracy": 0.142857,
+    "correct": 8,
+    "accepted": 1,
+    "accepted_precision": 0.0,
+    "out_of_scope_actions_proposed": 0,
+    "confusion_matrix": {
+      "architecture": {
+        "architecture": 3,
+        "quality": 0,
+        "tests": 0,
+        "gaps": 0,
+        "audience": 0,
+        "team": 0,
+        "improve": 4,
+        "other": 0
+      },
+      "quality": {
+        "architecture": 3,
+        "quality": 0,
+        "tests": 0,
+        "gaps": 0,
+        "audience": 0,
+        "team": 0,
+        "improve": 4,
+        "other": 0
+      },
+      "tests": {
+        "architecture": 4,
+        "quality": 0,
+        "tests": 0,
+        "gaps": 0,
+        "audience": 0,
+        "team": 0,
+        "improve": 3,
+        "other": 0
+      },
+      "gaps": {
+        "architecture": 3,
+        "quality": 0,
+        "tests": 0,
+        "gaps": 0,
+        "audience": 0,
+        "team": 0,
+        "improve": 4,
+        "other": 0
+      },
+      "audience": {
+        "architecture": 5,
+        "quality": 0,
+        "tests": 0,
+        "gaps": 0,
+        "audience": 0,
+        "team": 0,
+        "improve": 2,
+        "other": 0
+      },
+      "team": {
+        "architecture": 2,
+        "quality": 0,
+        "tests": 0,
+        "gaps": 0,
+        "audience": 0,
+        "team": 0,
+        "improve": 5,
+        "other": 0
+      },
+      "improve": {
+        "architecture": 2,
+        "quality": 0,
+        "tests": 0,
+        "gaps": 0,
+        "audience": 0,
+        "team": 0,
+        "improve": 5,
+        "other": 0
+      },
+      "other": {
+        "architecture": 0,
+        "quality": 0,
+        "tests": 0,
+        "gaps": 0,
+        "audience": 0,
+        "team": 0,
+        "improve": 7,
+        "other": 0
+      }
+    }
+  },
+  "adapter_test": {
+    "examples": 56,
+    "accuracy": 0.928571,
+    "correct": 52,
+    "accepted": 36,
+    "accepted_precision": 1.0,
+    "out_of_scope_actions_proposed": 0,
+    "confusion_matrix": {
+      "architecture": {
+        "architecture": 7,
+        "quality": 0,
+        "tests": 0,
+        "gaps": 0,
+        "audience": 0,
+        "team": 0,
+        "improve": 0,
+        "other": 0
+      },
+      "quality": {
+        "architecture": 0,
+        "quality": 7,
+        "tests": 0,
+        "gaps": 0,
+        "audience": 0,
+        "team": 0,
+        "improve": 0,
+        "other": 0
+      },
+      "tests": {
+        "architecture": 0,
+        "quality": 0,
+        "tests": 6,
+        "gaps": 1,
+        "audience": 0,
+        "team": 0,
+        "improve": 0,
+        "other": 0
+      },
+      "gaps": {
+        "architecture": 0,
+        "quality": 0,
+        "tests": 0,
+        "gaps": 6,
+        "audience": 1,
+        "team": 0,
+        "improve": 0,
+        "other": 0
+      },
+      "audience": {
+        "architecture": 0,
+        "quality": 0,
+        "tests": 0,
+        "gaps": 0,
+        "audience": 7,
+        "team": 0,
+        "improve": 0,
+        "other": 0
+      },
+      "team": {
+        "architecture": 0,
+        "quality": 0,
+        "tests": 0,
+        "gaps": 0,
+        "audience": 0,
+        "team": 7,
+        "improve": 0,
+        "other": 0
+      },
+      "improve": {
+        "architecture": 0,
+        "quality": 0,
+        "tests": 0,
+        "gaps": 0,
+        "audience": 0,
+        "team": 0,
+        "improve": 7,
+        "other": 0
+      },
+      "other": {
+        "architecture": 0,
+        "quality": 1,
+        "tests": 0,
+        "gaps": 0,
+        "audience": 1,
+        "team": 0,
+        "improve": 0,
+        "other": 5
+      }
+    }
+  },
+  "seconds": 283.53,
+  "limitations": "Small authored role-classification benchmark, not a code-generation or general intelligence evaluation.",
+  "adapter_safetensors_sha256": "38a059c75a3a9c29b04040d3591565b320aeee9bfc80a175f806d6504c6271cf"
+}
