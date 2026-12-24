@@ -555,7 +555,7 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     chat_parser.add_argument(
         "--provider",
         default=default_provider,
-        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local"],
+        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local", "workee-core", "workee-neural"],
         help="Model provider to use (defaults to 'mock'; 'github'/'copilot' uses GITHUB_TOKEN, 'gemini' uses GEMINI_API_KEY)",
     )
     chat_parser.add_argument(
@@ -590,7 +590,7 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     agent_parser.add_argument(
         "--provider",
         default=default_provider,
-        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local"],
+        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local", "workee-core", "workee-neural"],
         help="Model provider to use (defaults to 'mock'; 'github'/'copilot' uses GITHUB_TOKEN, 'gemini' uses GEMINI_API_KEY)",
     )
     agent_parser.add_argument(
@@ -724,7 +724,7 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     )
     quality_parser.add_argument(
         "--provider",
-        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local"],
+        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local", "workee-core", "workee-neural"],
         default=None,
         help="Optional AI review provider (auto-detects GEMINI_API_KEY or GITHUB_TOKEN; default: mock/offline)",
     )
@@ -831,7 +831,7 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     )
     gaps_parser.add_argument(
         "--provider",
-        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local"],
+        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local", "workee-core", "workee-neural"],
         default=None,
         help="Optional AI provider (auto-detects GEMINI_API_KEY or GITHUB_TOKEN; default: mock/offline)",
     )
@@ -855,7 +855,7 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     )
     audience_parser.add_argument(
         "--provider",
-        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local"],
+        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local", "workee-core", "workee-neural"],
         default=None,
         help="Optional AI provider (auto-detects GEMINI_API_KEY or GITHUB_TOKEN; default: mock/offline)",
     )
@@ -879,7 +879,7 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     )
     cto_parser.add_argument(
         "--provider",
-        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local"],
+        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local", "workee-core", "workee-neural"],
         default=None,
         help="AI provider for CTO chat (auto-detects GEMINI_API_KEY or GITHUB_TOKEN; default: mock)",
     )
@@ -913,7 +913,7 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     )
     package_parser.add_argument(
         "--provider",
-        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local"],
+        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local", "workee-core", "workee-neural"],
         default=None,
         help="Optional AI provider (auto-detects GITHUB_TOKEN or GEMINI_API_KEY; default: mock)",
     )
@@ -954,7 +954,7 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     fix_parser.add_argument("--yes", action="store_true", help="Approve applying the synthesized fix without interactive prompt")
     fix_parser.add_argument(
         "--provider",
-        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local"],
+        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local", "workee-core", "workee-neural"],
         default=None,
         help="Optional AI provider",
     )
@@ -978,7 +978,7 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     )
     team_parser.add_argument(
         "--provider",
-        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local"],
+        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local", "workee-core", "workee-neural"],
         default=None,
         help="Optional AI provider",
     )
@@ -998,12 +998,32 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     improve_parser.add_argument("--yes", action="store_true", help="Explicitly approve the complete exact local plan")
     improve_parser.add_argument("--run-tests", action="store_true", help="Execute trusted local pytest after applying; rollback planned edits on failure")
     improve_parser.add_argument("--max-changes", type=int, default=3)
-    improve_parser.add_argument("--provider", choices=["mock","gemini","github","copilot","openai","openrouter","ollama","local"], default=None)
+    improve_parser.add_argument("--provider", choices=["mock","gemini","github","copilot","openai","openrouter","ollama","local","workee-core","workee-neural"], default=None)
     improve_parser.add_argument("--api-key", default=None)
     improve_parser.add_argument("--model", default=None)
     improve_parser.add_argument("--max-files", type=int, default=None)
     improve_parser.add_argument("--max-depth", type=int, default=None)
     improve_parser.add_argument("--json", action="store_true")
+
+    # Local trained role-routing model and evaluation.
+    model_parser = subparsers.add_parser("model", help="Inspect, train, evaluate or use Workee's local learned role router.")
+    model_sub = model_parser.add_subparsers(dest="model_action", required=True)
+    model_sub.add_parser("report", help="Show shipped local model training and held-out evaluation.")
+    route_parser = model_sub.add_parser("route", help="Predict a role without executing anything.")
+    route_parser.add_argument("request")
+    route_parser.add_argument("--artifact", type=Path, default=None)
+    train_parser = model_sub.add_parser("train", help="Train reproducibly on the shipped authored split.")
+    train_parser.add_argument("--output", type=Path, required=True)
+    eval_parser = model_sub.add_parser("evaluate", help="Evaluate an existing artifact on held-out rows.")
+    eval_parser.add_argument("--artifact", type=Path, default=None)
+    neural_parser = model_sub.add_parser("neural-route", help="Score role labels using optional local LoRA adapter.")
+    neural_parser.add_argument("request")
+    neural_parser.add_argument("--base", type=Path, required=True)
+    neural_parser.add_argument("--adapter", type=Path, default=None)
+    model_sub.add_parser("neural-report", help="Show experimental adapter training/evaluation metadata without loading weights.")
+    neural_eval = model_sub.add_parser("neural-evaluate", help="Evaluate the local adapter on the held-out partition.")
+    neural_eval.add_argument("--base", type=Path, required=True)
+    neural_eval.add_argument("--adapter", type=Path, default=None)
 
     # pr-review subcommand (diff-scoped Pull Request reviewer)
     pr_parser = subparsers.add_parser(
@@ -1027,7 +1047,7 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     )
     pr_parser.add_argument(
         "--provider",
-        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local"],
+        choices=["mock", "gemini", "github", "copilot", "openai", "openrouter", "ollama", "local", "workee-core", "workee-neural"],
         default=None,
         help="Optional AI provider",
     )
@@ -1135,6 +1155,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "improve":
         return handle_improve(args, cfg_path)
+
+    if args.command == "model":
+        from task_factory.model.cli import handle_model
+        return handle_model(args)
 
     if args.command == "pr-review":
         return handle_pr_review(args, cfg_path)

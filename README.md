@@ -75,6 +75,19 @@ Workee is evolving from its original **Coding Task Factory** foundation (`src/ta
 
 ---
 
+## Workee Core model layer
+
+Workee has a **trained local role-routing model** for the CTO and four specialist agents. It uses actual learned weights trained and evaluated on Workee-specific tasks and dispatches only bounded read-only tools; the existing deterministic engines continue providing evidence and permissions. The optional experimental neural adapter uses a pinned Apache-2.0 SmolLM2 base locally. It is specialized for routing, not a from-scratch general coding foundation model.
+
+```bash
+workee model report
+workee model route "Run all the specialist agents on this repository"
+workee cto . --provider workee-core
+workee model evaluate
+```
+
+Read the [model card](docs/model/MODEL_CARD.md) for provenance, experimental limits, reproducible training, evaluation and local neural setup.
+
 ## 5. Installation & CLI Usage
 
 Requires **Python >= 3.12** and **Git 2.40+**. See [docs/INSTALLATION.md](docs/INSTALLATION.md) and [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md) for full details.

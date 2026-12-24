@@ -2030,6 +2030,23 @@ def get_provider(
 ) -> BaseLanguageModelProvider:
     """Factory helper to obtain a configured model provider instance. Defaults to Gemini in production."""
     p_name = provider_name.lower().strip()
+    if p_name in ("workee-core", "core", "workee-neural"):
+        from pathlib import Path
+        from task_factory.agent.local_core_provider import WorkeeCoreProvider
+        from task_factory.model.router import CoreRouter
+        try:
+            if p_name == "workee-neural":
+                from task_factory.model.neural import NeuralRouter
+                from importlib.resources import files
+                base = model_name or os.environ.get("WORKEE_NEURAL_BASE")
+                if not base:
+                    raise ValueError("Provide the local pinned neural base directory via --model or WORKEE_NEURAL_BASE.")
+                adapter = os.environ.get("WORKEE_NEURAL_ADAPTER") or str(files("task_factory.model").joinpath("artifacts/neural"))
+                return WorkeeCoreProvider(NeuralRouter(Path(base),Path(adapter)),name="Workee Neural (experimental)")
+            path = os.environ.get("WORKEE_CORE_MODEL")
+            return WorkeeCoreProvider(CoreRouter.load(Path(path) if path else None))
+        except (ValueError,OSError,ImportError,RuntimeError,TypeError,KeyError) as exc:
+            raise ProviderError(f"Local Workee model unavailable: {exc}") from exc
     if p_name in ("gemini", "google"):
         return GeminiProvider(api_key=api_key, model_name=model_name, api_version=api_version)
     elif p_name in ("github", "github-models", "copilot"):

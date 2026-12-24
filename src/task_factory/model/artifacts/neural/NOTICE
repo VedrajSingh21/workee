@@ -1,0 +1,6 @@
+Workee role-routing LoRA adapter
+Derived from HuggingFaceTB/SmolLM2-135M-Instruct, revision 12fd25f77366fa6b3b4b768ec3050bf629380bac.
+Upstream model card: https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct
+Upstream model license: Apache License, Version 2.0.
+Modification: supervised LoRA training on Workee-authored role-classification data; adapter weights only. No base model weights are bundled.
+The adapter is distributed under the Apache License, Version 2.0. Reported performance pertains to the small authored routing benchmark, not code generation or general intelligence.

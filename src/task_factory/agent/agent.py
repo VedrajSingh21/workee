@@ -536,7 +536,7 @@ def run_agent_repl(
         cto_status = (
             "Workee AI CTO Status: Offline Static Mode (run 'workee setup' to enable full AI CTO)"
             if provider_name == "mock"
-            else "Workee AI CTO Status: Online"
+            else ("Workee AI CTO Status: Local Learned Routing" if provider_name in ("workee-core","core","workee-neural") else "Workee AI CTO Status: Online")
         )
         banner = (
             "╭──────────────────────────────────────────────╮\n"
@@ -609,7 +609,7 @@ def run_agent_repl(
                     continue
                 if lower_line == "status":
                     cfg_src = getattr(cfg, "config_source", None) or "Default Settings"
-                    cto_mode = "Offline Static Mode" if provider_name == "mock" else "AI CTO Online"
+                    cto_mode = "Offline Static Mode" if provider_name == "mock" else ("Local Learned Routing" if provider_name in ("workee-core","core","workee-neural") else "AI CTO Online")
                     status_text = (
                         f"\nWorkee Session Status:\n"
                         f"  AI CTO Mode:      {cto_mode}\n"

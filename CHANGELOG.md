@@ -9,11 +9,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Added
+- Workee Core trained role dispatcher: authored balanced training/validation/test corpus, inspectable JSON weights, reproducible trainer/evaluator, local specialist routing, optional experimental SmolLM2 LoRA adapter and model card.
 - Unified specialist evidence and CTO coordinator output for `workee team` and interactive `workee cto`.
 - `workee improve` read-only plan and reviewed bounded local application, missing test and documentation scaffolds, optional pytest verification, conflict-aware rollback.
 - Conversational team audit, plan, inferred feature staging and exact-plan application actions.
 
 ### Fixed
+- Preserve canonical LF model corpus and exported JSON on Windows; reproducible fingerprints and learned weights are unchanged.
 - Explicit workspace confinement and invalid ancestor Git marker handling; remote CTO sessions cannot edit local projects.
 - All configured model backends route through specialist inference paths with their own model defaults.
 - Remote GitHub audits cannot run cloned code; inferred and sensitive/unsafe patch paths are excluded from automated deterministic application.
