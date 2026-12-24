@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from task_factory.agent.knowledge_models import redact_secrets_in_text
 
 from .models import ProjectScanReport
+from .llm_reviewer import LLM_PROVIDER_NAMES
 from .quality import CodeQualityReport
 
 
@@ -106,7 +107,7 @@ class GapAndFeatureAnalyzer:
         features = self._discover_features_deterministic(scan, quality)
         llm_status = "SKIPPED_OFFLINE (deterministic gap & feature rules)"
 
-        if provider_name in ("gemini", "github", "copilot", "github-models"):
+        if provider_name in LLM_PROVIDER_NAMES:
             llm_features, llm_status = self._run_llm_discovery(
                 scan, gaps, provider_name=provider_name, api_key=api_key, model_name=model_name
             )
@@ -376,8 +377,7 @@ class GapAndFeatureAnalyzer:
         from task_factory.agent.providers import ChatMessage, get_provider
 
         norm = "github" if provider_name in ("github", "copilot", "github-models") else provider_name
-        default_model = "openai/gpt-4o-mini" if norm == "github" else "gemini-2.5-flash"
-        provider = get_provider(norm, api_key=api_key, model_name=model_name or default_model)
+        provider = get_provider(norm, api_key=api_key, model_name=model_name)
 
         prompt = (
             "You are a pragmatic CTO recommending practical, real-world features for this software project.\n"

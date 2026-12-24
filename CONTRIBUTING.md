@@ -75,7 +75,8 @@ We use a lightweight **GitHub Flow** off `main`:
 
 - **Adding a Language Analyzer:** Implement `BaseLanguageAnalyzer` in `src/task_factory/intelligence/analyzers.py` and register it in `get_language_analyzer()`. Only claim support in docs after adding unit tests.
 - **Adding a Quality / Gap Rule:** Add deterministic checks in `CodeQualityAnalyzer` (`quality.py`) or `GapAndFeatureAnalyzer` (`gaps_and_features.py`) with exact `file_path` / `line_start` evidence and `CONFIRMED` status.
-- **Adding an Agent Tool:** Register the schema and handler in `ActionRegistry` (`src/task_factory/agent/actions.py`), enforce `_resolve_permitted_workspace_path()` for file paths, and add the tool name to `requires_confirmation()` if it modifies state.
+- **Adding an Agent Tool:** Register schema and handler in `ActionRegistry`, enforce the selected project path boundary, and gate edits and executing project tests with confirmation. Model-authored code should be staged in memory with an exact plan ID rather than written directly; add stale-plan, denial, remote read-only and rollback tests.
+- **CTO orchestration:** Preserve the four specialist evidence records and separate CTO coordination. Use `tests/unit/intelligence/test_cto_improvement.py` to exercise actual local plans and deterministic application without live AI credentials.
 - **Harbor Benchmark Tasks:** Changes touching `tasks/`, `validation/`, or CI harnesses must also pass `python tests/ci/test_workflow_verifier.py` and preserve Harbor 0.25.x + G0–G6 / G4 Linux certification invariants.
 
 ---

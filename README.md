@@ -58,7 +58,8 @@ Workee is evolving from its original **Coding Task Factory** foundation (`src/ta
 - **AI-Simulated Audience (`workee audience [target]`):** Generates target user personas to evaluate UX, confusing workflows, and adoption barriers (always labeled `[SIMULATED]`, distinct from real user research).
 - **Conversational AI CTO (`workee cto [target]`, `workee`, `workee chat`):** `workee cto [target]` pre-scans a local folder or GitHub URL once, prints an executive CTO Brief, and opens an interactive CTO chat with cached project/quality/gap context (auto-detects `GITHUB_TOKEN` for Copilot/GitHub Models or `GEMINI_API_KEY`; falls back to offline `MockProvider`). Enforces workspace path confinement, secret redaction, prompt-injection sanitization, `[y/N]` confirmation for mutations, and zero unrestricted shell execution.
 - **Reproducible Task Packages (`workee package [target]`):** Emits a complete, reproducible development task package (`instruction.md`, `task.toml`, `solution/`, `tests/`, `environment/`, `provenance.json`) from prioritized quality findings or technical gaps without modifying the target repository.
-- **Multi-Agent CTO Team (`workee team [target]`):** Orchestrates specialized Architect, Security & Quality, Test Engineer, and Product/Gap agents in parallel to produce a unified CTO action plan.
+- **Multi-Agent CTO Team (`workee team [target]`):** Four specialist agents share one bounded scan, produce individual evidence reports, and hand their findings to a separate AI CTO coordinator with an actionable plan. GitHub targets are read-only.
+- **Agentic Improvement Workflow (`workee improve [target]`):** Preview deterministic confirmed Python fixes and missing-test/README scaffolds. For a trusted local checkout, explicitly apply exact changes; optional pytest verifies edits and rolls back planned files on failure. In the CTO REPL, a configured model can also stage proposed edits or new feature files in memory before exact user review.
 - **GitHub PR Review Mode (`workee pr-review [path]` + `.github/actions/workee-pr-review`):** Audits only files changed in a PR diff (`--base-ref`, `--fail-on`) and outputs a GitHub-ready Markdown review comment.
 - **Model-Agnostic BYOK + Local LLMs (`workee setup`):** Supports `github`/`copilot` (`GITHUB_TOKEN`), `openai` (`OPENAI_API_KEY`), `openrouter` (`OPENROUTER_API_KEY`), `gemini` (`GEMINI_API_KEY`), and local `ollama` (`http://localhost:11434/v1`), with offline static fallback.
 - **Local Workspace & Python AST Indexing (`agent/repo_intelligence.py`, `analyzers/python_ast.py`):** Scans any local Git/Python workspace, parses `.py` ASTs without code execution, extracts symbols/signatures/docstrings, and surfaces initial improvement findings.
@@ -67,7 +68,7 @@ Workee is evolving from its original **Coding Task Factory** foundation (`src/ta
 - **Legacy Benchmark Pipeline (`intake`, `analyze`, `discover`, `generate-*`, `validate`, `tasks/click_*`):** Operational for pinned `pallets/click` Harbor 0.25.x benchmark tasks.
 
 ### Status Classification
-- **Implemented & Verified (Offline + Unit Tested):** `workee scan`, `workee explain`, `workee quality` (static Python AST, JS/TS and Go checks, hygiene/unusual files, sandbox GitHub clone), `workee test-gen`, `workee gaps`, `workee audience` (`[SIMULATED]`), `workee cto`, `workee package`, `workee setup`, `workee fix` (permission-gated + rollback), `workee knowledge`, and `workee config`.
+- **Implemented & Verified (Offline + Unit Tested):** `workee scan`, `workee explain`, `workee quality` (static Python AST, JS/TS and Go checks, hygiene/unusual files, sandbox GitHub clone), `workee test-gen`, `workee gaps`, `workee audience` (`[SIMULATED]`), `workee cto`, `workee package`, `workee setup`, `workee fix` (permission-gated + rollback), `workee team`, `workee improve` (reviewed local plan/apply), `workee knowledge`, and `workee config`.
 - **Implemented / Requires Live Token for Full LLM Reasoning:** `GitHubModelsProvider` (`GITHUB_TOKEN` with `models:read`) and `GeminiProvider` (`GEMINI_API_KEY`). Unit tests verify request/response handling with mocks; live API calls require your own token.
 - **Legacy Benchmark Pipeline (Operational for `pallets/click` + Harbor 0.25.x):** `intake`, `analyze`, `discover`, `generate-*`, `validate` (G0–G6), `certify-g4`, `tasks`.
 - **Unsupported / Deferred:** Full compiler-grade AST/type resolution beyond Python is deferred; JavaScript/TypeScript, Go, Rust and Java inventories are structural (not compiler validation). Other detected languages may have extension/manifest detection only.
@@ -111,6 +112,11 @@ workee fix .
 
 # Run Multi-Agent CTO Team audit (Architect + Security + Test + Product agents)
 workee team .
+
+# Preview a full local improvement plan (no write or execution)
+workee improve . --provider mock
+# Review/apply selected bounded changes; execute tests only in trusted checkout
+workee improve . --apply --run-tests
 
 # Run diff-scoped Pull Request review
 workee pr-review . --base-ref origin/main --fail-on CRITICAL

@@ -70,8 +70,11 @@ class ActionRegistry:
     Never executes arbitrary commands. Enforces confirmation policy on mutations.
     """
 
-    def __init__(self, config: Optional[TaskFactoryConfig] = None):
+    def __init__(self, config: Optional[TaskFactoryConfig] = None, *, project_root: Optional[Path] = None, remote_read_only: bool = False):
         self.config = config or load_config()
+        self.project_root = project_root.resolve() if project_root is not None else None
+        self.remote_read_only = remote_read_only
+        self._improvement_plans: Dict[str, Any] = {}
 
     def get_tool_definitions(self) -> List[ToolDefinition]:
         """Returns tool schema definitions for the model provider."""
@@ -294,6 +297,26 @@ class ActionRegistry:
                 },
             ),
             ToolDefinition(
+                name="team_audit",
+                description="Run Architect, Security & Quality, Test Engineer and Product & Gap agents once on a local project or public GitHub URL; read-only with no tests executed.",
+                parameters_schema={"type":"object","properties":{"target":{"type":"string","description":"Selected local project path or GitHub URL"}}},
+            ),
+            ToolDefinition(
+                name="plan_improvement",
+                description="AI CTO creates a read-only exact local improvement plan from team evidence; no files executed or written. Returns plan_id and file diffs.",
+                parameters_schema={"type":"object","properties":{"target":{"type":"string"},"max_changes":{"type":"integer"}}},
+            ),
+            ToolDefinition(
+                name="stage_project_change",
+                description="Create an INFERRED proposed code edit or new file in memory, based on a prior local CTO plan_id. Use original exact snippet for existing file; omit original to propose a new file only. Does not write. Returns new plan_id for explicit exact review.",
+                parameters_schema={"type":"object","properties":{"plan_id":{"type":"string"},"path":{"type":"string"},"original":{"type":"string"},"replacement":{"type":"string"}},"required":["plan_id","path","replacement"]},
+            ),
+            ToolDefinition(
+                name="apply_improvement",
+                description="Apply a previously previewed local CTO plan by exact plan_id, only following explicit user review and confirmation. Optional trusted local pytest verification rolls back failed planned changes.",
+                parameters_schema={"type":"object","properties":{"plan_id":{"type":"string"},"run_tests":{"type":"boolean"}},"required":["plan_id"]},
+            ),
+            ToolDefinition(
                 name="get_progress",
                 description="Audits real workspace artifacts and evaluates pipeline progress truthfully across all factory stages.",
                 parameters_schema={
@@ -373,17 +396,28 @@ class ActionRegistry:
             "generate_solutions",
             "generate_tests",
             "apply_edit",
+            "run_project_tests",
+            "apply_improvement",
         ):
             return True
         if action_name == "generate_local_tests":
-            return isinstance(arguments, dict) and bool(arguments.get("write", False))
+            return isinstance(arguments, dict) and bool(arguments.get("write", False) or arguments.get("run_tests", False))
         if action_name == "validate_tasks":
             if isinstance(arguments, dict) and bool(arguments.get("overwrite", False)):
                 return True
             return self.has_existing_validation_report(arguments)
         return False
 
-    def execute_action(self, action_name: str, arguments: Dict[str, Any]) -> ActionResult:
+    def confirmation_prompt(self, action_name: str, arguments: Dict[str, Any]) -> str:
+        if action_name == "apply_improvement":
+            from task_factory.intelligence.improve import format_improvement_report
+            report = self._improvement_plans.get(str(arguments.get("plan_id", "")))
+            if report is None:
+                return "No cached plan; this action will be rejected. [y/N]: "
+            return format_improvement_report(report) + ("\nExecute local project pytest after edits?" if arguments.get("run_tests") else "\nApply exact shown changes (static checks only)?") + " [y/N]: "
+        return f"Action '{action_name}' will modify factory state with arguments: {arguments}. Proceed? [y/N]: "
+
+    def execute_action(self, action_name: str, arguments: Dict[str, Any], *, user_confirmed: bool = False) -> ActionResult:
         """Executes the requested action deterministically using core factory engines."""
         tool_defs = {t.name: t for t in self.get_tool_definitions()}
         if action_name not in tool_defs:
@@ -415,6 +449,8 @@ class ActionRegistry:
                 error=validation_error,
             )
 
+        if action_name == "apply_improvement" and not user_confirmed:
+            return ActionResult(action_name=action_name, success=False, summary="Exact improvement requires explicit interactive user confirmation.", data={}, error="Confirmation required.")
         handler = getattr(self, f"_action_{action_name}", None)
         if not handler:
             return ActionResult(
@@ -542,7 +578,9 @@ class ActionRegistry:
         active workspace root or its active Git repository root. Rejects '..' traversal,
         external absolute paths, and symlinks resolving outside permitted boundaries.
         """
-        ws_base = self.config.workspace_root.resolve()
+        if self.remote_read_only:
+            raise ActionExecutionError("A GitHub-target CTO session is read-only. Open an explicitly selected local project to use local tools.")
+        ws_base = self.project_root or self.config.workspace_root.resolve()
         if not custom_path:
             return ws_base
 
@@ -553,14 +591,14 @@ class ActionRegistry:
         if "\x00" in raw_str:
             raise ActionExecutionError("Invalid workspace path: contains null byte.")
 
-        from task_factory.agent.repo_intelligence import _find_git_root
-
-        git_root = _find_git_root(ws_base)
+        # Never expand an explicit capability to arbitrary ancestor directories
+        # (e.g. a host /tmp with a .git marker). A selected local CTO project
+        # is its own boundary; legacy default workspace may use its launch repo.
         permitted_roots = [ws_base]
-        if git_root is not None:
-            resolved_git = git_root.resolve()
-            if resolved_git not in permitted_roots:
-                permitted_roots.append(resolved_git)
+        if self.project_root is None and ws_base == (Path.cwd() / "workspace").resolve():
+            launch_root = Path.cwd().resolve()
+            if (launch_root / ".git").exists():
+                permitted_roots.append(launch_root)
 
         def _is_within_permitted(candidate: Path) -> bool:
             for root in permitted_roots:
@@ -1047,6 +1085,48 @@ class ActionRegistry:
         )
         return ActionResult(action_name="show_config", success=True, summary=summary, data=cfg_dict)
 
+    def _action_team_audit(self, args: Dict[str, Any]) -> ActionResult:
+        from task_factory.intelligence import AgentTeamOrchestrator, format_team_report, is_github_url
+        target = str(args.get("target") or ".")
+        resolved = target if is_github_url(target) else str(self._resolve_permitted_workspace_path(target))
+        report = AgentTeamOrchestrator().run(resolved, provider_name="mock", run_tests=False)
+        return ActionResult(action_name="team_audit", success=True, summary=format_team_report(report), data=report.to_dict())
+
+    def _action_plan_improvement(self, args: Dict[str, Any]) -> ActionResult:
+        from task_factory.intelligence.github_ingest import is_github_url
+        from task_factory.intelligence.improve import CTOImprovementEngine, format_improvement_report
+        target = str(args.get("target") or ".")
+        resolved = target if is_github_url(target) else str(self._resolve_permitted_workspace_path(target))
+        report = CTOImprovementEngine().plan(resolved, max_changes=int(args.get("max_changes",3)))
+        if report.team.source_type == "local":
+            if len(self._improvement_plans) >= 5:
+                self._improvement_plans.pop(next(iter(self._improvement_plans)))
+            self._improvement_plans[report.plan_id] = report
+        return ActionResult(action_name="plan_improvement", success=True, summary=format_improvement_report(report), data=report.to_dict())
+
+    def _action_stage_project_change(self, args: Dict[str, Any]) -> ActionResult:
+        from task_factory.intelligence.improve import CTOImprovementEngine, format_improvement_report
+        report = self._improvement_plans.get(str(args["plan_id"]))
+        if report is None:
+            raise ActionExecutionError("Run a local improvement plan first.")
+        root = self._resolve_permitted_workspace_path(report.team.target)
+        staged = CTOImprovementEngine().stage(root, report, path=args["path"],
+                                             original=args.get("original"), replacement=args["replacement"])
+        if len(self._improvement_plans) >= 5:
+            self._improvement_plans.pop(next(iter(self._improvement_plans)))
+        self._improvement_plans[staged.plan_id] = staged
+        return ActionResult(action_name="stage_project_change", success=True, summary=format_improvement_report(staged), data=staged.to_dict())
+
+    def _action_apply_improvement(self, args: Dict[str, Any]) -> ActionResult:
+        from task_factory.intelligence.improve import CTOImprovementEngine, format_improvement_report
+        report = self._improvement_plans.pop(str(args["plan_id"]), None)
+        if report is None:
+            raise ActionExecutionError("No current reviewed local improvement plan; plan again.")
+        root = self._resolve_permitted_workspace_path(report.team.target)
+        result = CTOImprovementEngine().apply(root, report, confirm=lambda _: True, run_tests=bool(args.get("run_tests",False)))
+        return ActionResult(action_name="apply_improvement", success=result.applied and result.status != "ROLLBACK_CONFLICT",
+                            summary=format_improvement_report(result), data=result.to_dict())
+
     def _action_quality_check(self, args: Dict[str, Any]) -> ActionResult:
         from task_factory.intelligence import (
             CodeQualityAnalyzer,
@@ -1128,7 +1208,7 @@ class ActionRegistry:
 
         target = str(args.get("target") or ".").strip()
         resolved = self._resolve_permitted_workspace_path(target)
-        run_tests = bool(args.get("run_tests", True))
+        run_tests = bool(args.get("run_tests", False))
         write_files = bool(args.get("write", False))
 
         scan_report = ProjectScanner().scan(resolved)

@@ -134,15 +134,14 @@ def handle_quality(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
 
     target = args.target
     run_tests = bool(getattr(args, "run_tests", False))
-    yes_confirmed = bool(getattr(args, "yes", False))
     effective_provider = resolve_quality_provider(
         getattr(args, "provider", None),
         getattr(args, "api_key", None),
     )
 
-    if is_github_url(target) and run_tests and not yes_confirmed:
+    if is_github_url(target) and run_tests:
         print(
-            "ERROR: Executing tests on an untrusted remote GitHub repository requires explicit '--yes' confirmation.",
+            "ERROR: GitHub URL audits are read-only; --yes does not sandbox project code. Clone and inspect a trusted local checkout before executing tests.",
             file=sys.stderr,
         )
         return 1
@@ -699,16 +698,7 @@ def handle_cto(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
     """Handle `workee cto [target]` (pre-load project context and start interactive CTO chat)."""
     from task_factory.agent import run_agent_repl
     from task_factory.agent.providers import ProviderError
-    from task_factory.intelligence import (
-        CodeQualityAnalyzer,
-        GapAndFeatureAnalyzer,
-        GitHubIngestError,
-        ProjectExplainer,
-        ProjectScanner,
-        clone_github_sandbox,
-        is_github_url,
-        resolve_quality_provider,
-    )
+    from task_factory.intelligence import GitHubIngestError, resolve_quality_provider
 
     try:
         local_cfg = load_workee_config(
@@ -733,103 +723,42 @@ def handle_cto(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
         getattr(args, "provider", None),
         getattr(args, "api_key", None),
     )
-    scanner = ProjectScanner(max_files=local_cfg.max_scan_files, max_depth=local_cfg.max_scan_depth)
-    explainer = ProjectExplainer()
-    quality_analyzer = CodeQualityAnalyzer()
-    gaps_analyzer = GapAndFeatureAnalyzer()
+    from task_factory.intelligence.team import AgentTeamOrchestrator
 
     try:
-        if is_github_url(target):
-            with clone_github_sandbox(target) as (repo_dir, _owner, _repo):
-                scan_report = scanner.scan(repo_dir)
-                explain_report = explainer.explain(scan_report)
-                quality_report = quality_analyzer.analyze(
-                    repo_dir,
-                    scan_report,
-                    source_type="github",
-                    target_label=target,
-                    provider_name=effective_provider,
-                    api_key=getattr(args, "api_key", None),
-                    model_name=getattr(args, "model", None),
-                    suggest_fixes=False,
-                )
-                gaps_report = gaps_analyzer.analyze(
-                    scan_report,
-                    quality_report,
-                    source_type="github",
-                    target_label=target,
-                    provider_name=effective_provider,
-                    api_key=getattr(args, "api_key", None),
-                    model_name=getattr(args, "model", None),
-                )
-        else:
-            scan_report = scanner.scan(target)
-            explain_report = explainer.explain(scan_report)
-            quality_report = quality_analyzer.analyze(
-                Path(scan_report.project_root),
-                scan_report,
-                source_type="local",
-                target_label=target,
-                provider_name=effective_provider,
-                api_key=getattr(args, "api_key", None),
-                model_name=getattr(args, "model", None),
-                suggest_fixes=False,
-            )
-            gaps_report = gaps_analyzer.analyze(
-                scan_report,
-                quality_report,
-                source_type="local",
-                target_label=target,
-                provider_name=effective_provider,
-                api_key=getattr(args, "api_key", None),
-                model_name=getattr(args, "model", None),
-            )
-    except (
-        GitHubIngestError,
-        ProviderError,
-        ValueError,
-        FileNotFoundError,
-        NotADirectoryError,
-        PermissionError,
-        OSError,
-    ) as exc:
+        team = AgentTeamOrchestrator().run(
+            target, provider_name=effective_provider, api_key=getattr(args, "api_key", None),
+            model_name=getattr(args, "model", None), include_audience=False,
+            max_files=local_cfg.max_scan_files, max_depth=local_cfg.max_scan_depth,
+        )
+    except (GitHubIngestError, ProviderError, ValueError, FileNotFoundError, NotADirectoryError, PermissionError, OSError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
 
-    initial_target_context = {
-        "scan_project": scan_report.to_dict(),
-        "explain_project": explain_report.to_dict(),
-        "quality_check": quality_report.to_dict(),
-        "gap_and_feature_analysis": gaps_report.to_dict(),
-    }
+    initial_target_context = dict(team.evidence)
+    initial_target_context["team_audit"] = {"agent_reports": [a.to_dict() for a in team.agent_reports],
+                                            "cto_agent": team.cto_agent,
+                                            "prioritized_action_plan": team.prioritized_action_plan}
+    scan_data = team.evidence["scan_project"]
+    explain_data = team.evidence["explain_project"]
+    quality_data = team.evidence["quality_check"]
+    gaps_data = team.evidence["gap_and_feature_analysis"]
 
-    langs = ", ".join(
-        f"{lang.language} ({lang.file_count})" for lang in scan_report.technologies.languages[:4]
-    ) or "None detected"
-    frameworks = ", ".join(
-        fw.name for fw in scan_report.technologies.frameworks_and_libraries[:5]
-    ) or "None detected"
-    counts = quality_report.summary_counts
+    langs = ", ".join(f"{lang['language']} ({lang['file_count']})" for lang in scan_data["technologies"]["languages"][:4]) or "None detected"
+    counts = quality_data["summary_counts"]
     brief_lines = [
-        f"[CTO Brief] {target}",
-        f"Stack: {langs} | Frameworks: {frameworks}",
-        f"Summary: {explain_report.purpose.statement}",
-        (
-            f"Quality: {len(quality_report.findings)} finding(s) "
-            f"(CRITICAL={counts.get('CRITICAL', 0)}, HIGH={counts.get('HIGH', 0)}, "
-            f"MEDIUM={counts.get('MEDIUM', 0)}, LOW={counts.get('LOW', 0)})"
-        ),
+        f"[CTO Brief] {target}", f"Stack: {langs}",
+        f"Summary: {explain_data['purpose']['statement']}",
+        f"Quality: {len(quality_data['findings'])} finding(s) (CRITICAL={counts.get('CRITICAL',0)}, HIGH={counts.get('HIGH',0)})",
+        "Specialist agents: " + ", ".join(a.agent_name for a in team.agent_reports),
     ]
-    if quality_report.findings:
-        top_f = quality_report.findings[0]
-        brief_lines.append(f"Top Finding: [{top_f.severity}] {top_f.title} ({top_f.file_path})")
-    if getattr(gaps_report, "technical_gaps", None):
-        top_g = gaps_report.technical_gaps[0]
-        brief_lines.append(f"Top Gap: [{top_g.severity}] {top_g.title}")
-    brief_lines.append(
-        "Ask me anything: 'what should I fix first?', 'explain its architecture', "
-        "'what are its gaps?', 'simulate users', or 'exit'."
-    )
+    if quality_data["findings"]:
+        f = quality_data["findings"][0]
+        brief_lines.append(f"Top Finding: [{f['severity']}] {f['title']} ({f['file_path']})")
+    if gaps_data["technical_gaps"]:
+        g = gaps_data["technical_gaps"][0]
+        brief_lines.append(f"Top Gap: [{g['severity']}] {g['title']}")
+    brief_lines.append("Ask 'team audit', 'plan improvements', or 'what should I fix first?'. For reviewed edits use workee improve <path> --apply.")
     intro_brief = "\n".join(brief_lines)
 
     try:
@@ -1087,6 +1016,41 @@ def handle_team(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
 
     print(json.dumps(report.to_dict(), indent=2) if args.json else format_team_report(report))
     return 0
+
+
+def handle_improve(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
+    """Run the AI CTO audit and optionally apply a reviewed exact local plan."""
+    from task_factory.agent.providers import ProviderError
+    from task_factory.intelligence import GitHubIngestError, is_github_url, resolve_quality_provider
+    from task_factory.intelligence.improve import CTOImprovementEngine, format_improvement_report
+
+    try:
+        if (args.yes or args.run_tests) and not args.apply:
+            raise ValueError("--yes and --run-tests require --apply.")
+        if args.apply and is_github_url(args.target):
+            raise ValueError("GitHub URLs are read-only; use a trusted local checkout to apply changes.")
+        if args.apply and not args.yes and (args.json or not sys.stdin.isatty()):
+            raise ValueError("Applying in non-interactive mode requires explicit --yes.")
+        cfg = load_workee_config(config_path=cfg_path, cli_overrides={
+            "max_files": args.max_files, "max_depth": args.max_depth, "provider": args.provider, "model": args.model,
+        })
+        engine = CTOImprovementEngine()
+        report = engine.plan(args.target, max_changes=args.max_changes,
+                             provider_name=resolve_quality_provider(args.provider, args.api_key),
+                             api_key=args.api_key, model_name=args.model or getattr(cfg, "model", None),
+                             max_files=cfg.max_scan_files, max_depth=cfg.max_scan_depth)
+        if args.apply:
+            def confirm(prompt: str) -> bool:
+                if args.yes:
+                    return True
+                print(prompt, end="", flush=True)
+                return sys.stdin.readline().strip().lower() in ("y", "yes")
+            report = engine.apply(args.target, report, confirm=confirm, run_tests=args.run_tests)
+    except (ConfigurationError, GitHubIngestError, ProviderError, ValueError, OSError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(report.to_dict(), indent=2) if args.json else format_improvement_report(report))
+    return 1 if report.status in ("STALE_PLAN", "ROLLED_BACK", "ROLLBACK_CONFLICT") else 0
 
 
 def handle_pr_review(args: argparse.Namespace, cfg_path: Optional[str]) -> int:

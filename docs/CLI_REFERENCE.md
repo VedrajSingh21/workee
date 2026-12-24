@@ -22,6 +22,7 @@ workee cto [target] [--provider mock|gemini|github|copilot] [--model MODEL]
 workee package [target] [--output-dir DIR] [--finding-index N] [--provider mock|gemini|github|copilot] [--json]
 workee fix [path] [--issue KEYWORD] [--yes] [--provider mock|gemini|github|copilot|openai|openrouter|ollama] [--json]
 workee team [target] [--provider ...] [--run-tests] [--no-audience] [--json]
+workee improve [target] [--provider ...] [--max-changes N] [--apply] [--yes] [--run-tests] [--json]
 workee pr-review [path] [--base-ref REF] [--head-ref REF] [--fail-on CRITICAL|HIGH|MEDIUM|LOW] [--provider ...] [--json]
 workee setup [--token TOKEN] [--backend copilot|github|gemini|openai|openrouter|ollama] [--clear]
 ```
@@ -32,10 +33,11 @@ workee setup [--token TOKEN] [--backend copilot|github|gemini|openai|openrouter|
 - `workee test-gen`: Generates `pytest` unit, signature-contract, and negative tests for local Python modules (preview/sandbox-only by default; `--write` writes files, `--run` executes `pytest` and reports real results).
 - `workee gaps`: Runs technical gap analysis (`CONFIRMED`) and prioritized real-world feature discovery (`INFERRED`) on a local folder or GitHub URL.
 - `workee audience`: Generates AI-simulated user personas (`[SIMULATED]`) to evaluate UX, workflows, and adoption barriers on a local folder or GitHub URL.
-- `workee cto`: Pre-scans a local folder or GitHub URL once, prints an executive `[CTO Brief]`, and launches an interactive AI CTO session with cached project, quality, and gap context for follow-up Q&A.
+- `workee cto`: Runs the four-specialist team on a local folder or GitHub URL once, prints an executive `[CTO Brief]`, and caches project, quality, test and gap evidence for follow-up Q&A. The selected local path is the tool boundary; a remote session cannot mutate local files.
 - `workee package`: Emits a complete, reproducible development task package (`instruction.md`, `task.toml`, `solution/`, `tests/`, `environment/`, `provenance.json`) from prioritized quality findings or technical gaps without modifying the target repo.
 - `workee fix`: Runs a permission-gated Plan -> Diff -> Confirm -> Apply -> Verify loop on a local project, automatically rolling back edits if existing `pytest` checks fail.
-- `workee team`: Orchestrates Architect, Security & Quality, Test Engineer, and Product/Gap agents in parallel to produce a unified CTO action plan.
+- `workee team`: Orchestrates Architect, Security & Quality, Test Engineer, and Product/Gap agents and a separate CTO coordinator. JSON includes `agent_reports`, `evidence`, `cto_agent` and prioritized actions.
+- `workee improve`: Read-only plan preview for the supplied project. Use `--apply` on a trusted local checkout to review and confirm exact diffs and optionally execute pytest via `--run-tests`; otherwise status is static-only, not behavior-verified. `--yes` explicitly authorizes the whole local plan for noninteractive application. GitHub URLs are never applied or executed.
 - `workee pr-review`: Audits changed files in a git diff (`--base-ref`, `--fail-on`) and emits a GitHub-ready PR review comment (paired with `.github/actions/workee-pr-review`).
 - `workee setup`: Saves your AI CTO token (`copilot`, `openai`, `openrouter`, `gemini`) or local `ollama` model once to `~/.workee/credentials.json` (`--clear` removes it).
 
@@ -50,6 +52,20 @@ workee agent -p "Inspect this workspace and summarize architecture risks"
 ```
 
 *Important:* Non-interactive single-prompt mode (`-p`) disables interactive `[y/N]` confirmation, so state-modifying tools fail closed.
+
+### Agentic CTO workflow
+
+```bash
+workee cto /path/to/your/local/repo --provider mock
+# At workee>:
+# team audit
+# plan improvements
+# apply improvement <EXACT_PLAN_ID> with tests
+```
+
+The CTO may call `team_audit` for the complete specialist report and `plan_improvement` for a concrete read-only plan. With an actual configured model, it may use `stage_project_change` to propose a new file or exact snippet replacement in the selected local project. Staged changes are marked inferred; they are not written or assumed correct. The plan ID binds the exact target, original and replacement bytes. `apply_improvement` displays the complete plan for interactive approval, rejects stale files and confines edits to the selected project. Optional pytest executes real local code, so run it only for a trusted checkout. Failed tests roll back only the planned files (conflicts are surfaced); temporary clones are not an OS security sandbox.
+
+The direct `improve` command automatically proposes only bounded deterministic Python fixes and safe missing-project scaffolds, not arbitrary unreviewed feature development. Other recommendations remain manual until a reviewed implementation is staged. `--provider mock` is deterministic/offline, not live model inference; configured Gemini, GitHub Models, OpenAI, OpenRouter and Ollama providers can supply inferred review, feature and simulated-audience reasoning. Their availability/cost depends on the user's own configuration.
 
 ### Workspace & Knowledge Commands
 ```bash

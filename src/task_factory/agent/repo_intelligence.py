@@ -79,7 +79,10 @@ def is_sensitive_path(path: Path | str) -> bool:
 def _find_git_root(start_dir: Path) -> Optional[Path]:
     curr = start_dir.resolve()
     while True:
-        if (curr / ".git").exists():
+        marker = curr / ".git"
+        # A marker alone is not a repository (e.g. empty sandbox mount).
+        # Do not widen the indexed workspace to an invalid ancestor.
+        if (marker.is_file() or (marker / "HEAD").is_file()) and is_valid_git_repository(curr):
             return curr
         parent = curr.parent
         if parent == curr:

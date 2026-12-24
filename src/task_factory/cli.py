@@ -21,6 +21,7 @@ from task_factory.cli_handlers import (
     handle_fix,
     handle_gaps,
     handle_help,
+    handle_improve,
     handle_knowledge,
     handle_package,
     handle_pr_review,
@@ -989,6 +990,21 @@ def build_parser(prog: str = "repomind") -> argparse.ArgumentParser:
     team_parser.add_argument("--max-files", type=int, default=None, help="Max files to scan")
     team_parser.add_argument("--max-depth", type=int, default=None, help="Max traversal depth")
 
+    improve_parser = subparsers.add_parser(
+        "improve", help="Run the specialist team and AI CTO improvement plan; apply reviewed local edits optionally.",
+    )
+    improve_parser.add_argument("target", nargs="?", default=".")
+    improve_parser.add_argument("--apply", action="store_true", help="Review and apply an exact bounded local plan")
+    improve_parser.add_argument("--yes", action="store_true", help="Explicitly approve the complete exact local plan")
+    improve_parser.add_argument("--run-tests", action="store_true", help="Execute trusted local pytest after applying; rollback planned edits on failure")
+    improve_parser.add_argument("--max-changes", type=int, default=3)
+    improve_parser.add_argument("--provider", choices=["mock","gemini","github","copilot","openai","openrouter","ollama","local"], default=None)
+    improve_parser.add_argument("--api-key", default=None)
+    improve_parser.add_argument("--model", default=None)
+    improve_parser.add_argument("--max-files", type=int, default=None)
+    improve_parser.add_argument("--max-depth", type=int, default=None)
+    improve_parser.add_argument("--json", action="store_true")
+
     # pr-review subcommand (diff-scoped Pull Request reviewer)
     pr_parser = subparsers.add_parser(
         "pr-review",
@@ -1064,11 +1080,9 @@ def main(argv: list[str] | None = None) -> int:
             or ""
         ).strip().lower()
         default_provider = env_provider or resolve_quality_provider(None, None)
-        default_model = (
-            os.environ.get("WORKEE_GITHUB_MODEL")
-            or os.environ.get("GEMINI_MODEL")
-            or ("openai/gpt-4o-mini" if default_provider == "github" else "gemini-2.5-flash")
-        )
+        # Each configured provider chooses its own model; do not send a Gemini
+        # model name to a local or OpenAI-compatible provider.
+        default_model = None
         return run_agent_repl(
             provider_name=default_provider,
             model_name=default_model,
@@ -1118,6 +1132,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "team":
         return handle_team(args, cfg_path)
+
+    if args.command == "improve":
+        return handle_improve(args, cfg_path)
 
     if args.command == "pr-review":
         return handle_pr_review(args, cfg_path)

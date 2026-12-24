@@ -18,6 +18,9 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from task_factory.agent.repo_intelligence import is_sensitive_path
+from task_factory.agent.knowledge_models import contains_secret
+
 
 @dataclass
 class SuggestedPatch:
@@ -86,6 +89,13 @@ def _verify_patch_in_temp_sandbox(
 
     Returns (verification_status, notes). Never modifies `root`.
     """
+    raw_path = Path(rel_path)
+    root = root.resolve()
+    candidate = root / raw_path
+    if raw_path.is_absolute() or ".." in raw_path.parts or is_sensitive_path(raw_path) or ".git" in raw_path.parts or not candidate.resolve().is_relative_to(root):
+        return "UNVERIFIED_SUGGESTION", "Unsafe or sensitive patch path rejected."
+    if any(p.is_symlink() for p in (candidate, *candidate.parents) if p != root and p.is_relative_to(root)):
+        return "UNVERIFIED_SUGGESTION", "Symlink patch path rejected."
     with tempfile.TemporaryDirectory(prefix="workee_patch_verify_") as tmp_dir:
         sandbox_root = Path(tmp_dir) / "repo"
         if (root / ".git").exists():
@@ -155,16 +165,24 @@ def synthesize_and_verify_patches(
             break
         rel_path = getattr(finding, "file_path", "")
         line_start = getattr(finding, "line_start", 0)
-        if not rel_path or rel_path.startswith("(") or (rel_path, line_start) in seen_targets:
+        if getattr(finding, "status", "CONFIRMED") != "CONFIRMED" or not rel_path or rel_path.startswith("(") or (rel_path, line_start) in seen_targets:
             continue
 
-        fpath = root / rel_path
-        if not fpath.is_file() or fpath.is_symlink():
+        root = root.resolve()
+        path = Path(rel_path)
+        fpath = root / path
+        if path.is_absolute() or ".." in path.parts or is_sensitive_path(path) or ".git" in path.parts or not fpath.resolve().is_relative_to(root):
+            continue
+        if not fpath.is_file() or any(p.is_symlink() for p in (fpath,*fpath.parents) if p != root and p.is_relative_to(root)):
             continue
 
         try:
-            original = fpath.read_text(encoding="utf-8", errors="replace")
-        except OSError:
+            if fpath.stat().st_size > 262144:
+                continue
+            original = fpath.read_text(encoding="utf-8")
+            if contains_secret(original):
+                continue
+        except (OSError, UnicodeError):
             continue
 
         patched = _synthesize_deterministic_fix(original, finding)
