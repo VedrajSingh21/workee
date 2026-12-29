@@ -53,6 +53,7 @@ def _detect_python_main_guard(file_path: Path, max_bytes: int) -> bool:
                 isinstance(left, ast.Name)
                 and left.id == "__name__"
                 and len(comparators) == 1
+                and isinstance(node.test.ops[0], ast.Eq)
                 and isinstance(comparators[0], ast.Constant)
                 and comparators[0].value == "__main__"
             ):

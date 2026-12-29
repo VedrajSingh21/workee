@@ -96,6 +96,16 @@ def test_scan_valid_python_project(tmp_path: Path):
     assert "tests" in report.structure.test_directories
 
 
+def test_scan_python_main_guard_requires_equality(tmp_path: Path):
+    (tmp_path / "cli.py").write_text('if __name__ == "__main__":\n    pass\n', encoding="utf-8")
+    (tmp_path / "library.py").write_text('if __name__ != "__main__":\n    pass\n', encoding="utf-8")
+
+    report = ProjectScanner().scan(tmp_path)
+
+    assert {ep.target for ep in report.entry_points if ep.kind == "python_main"} == {"cli.py"}
+    assert {mod.rel_path: mod.has_main_guard for mod in report.modules} == {"cli.py": True, "library.py": False}
+
+
 def test_scan_empty_project(tmp_path: Path):
     report = ProjectScanner().scan(tmp_path)
     assert report.structure.total_files_scanned == 0
