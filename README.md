@@ -6,6 +6,14 @@ Workee inspects an existing project, coordinates four specialist agents, and giv
 
 No account, API key, paid inference, or accelerator is required for the default workflow.
 
+[Get started](#install) · [See the verified workflow](#the-workflow) · [Real repository audit evidence](docs/RELEASE_READINESS.md#external-repository-acceptance) · [Contribute](#contribute-to-workee)
+
+### Why Workee?
+
+Start with a report, not a blindly generated patch. Use Workee to understand an unfamiliar codebase, inspect a potential quality issue, prepare a reviewable test plan, or check a proposed change. For trusted local projects, bounded deterministic Python changes can be applied and tested with rollback on failure. For public GitHub URLs, the workflow remains read-only.
+
+The executable release gate includes actual installed-wheel tests on Linux and Windows. [See what was tested, and what is still outside scope](docs/RELEASE_READINESS.md).
+
 ## Install
 
 Python **3.12** and Git 2.40+ are the verified baseline. The public repository is the distribution source; Workee is not published to PyPI.
@@ -121,3 +129,15 @@ The historical Click/Harbor benchmark pipeline remains available via legacy comm
 - [Model card](docs/model/MODEL_CARD.md) · [Changelog](CHANGELOG.md)
 - [Contribution guide](CONTRIBUTING.md) · [Support](SUPPORT.md) · [Security](SECURITY.md)
 - [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+
+## Contribute to Workee
+
+New contributors are welcome, including people who want to test the CLI or improve documentation without writing a new analyzer.
+
+- **Start small:** browse [open good-first issues](https://github.com/VedrajSingh21/workee/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22). Each starter issue should explain a concrete problem and how to verify it.
+- **Try the CLI:** run `workee scan .`, `workee team .`, and `workee improve .` on a trusted disposable workspace. Report your OS, Python version, commit and actual sanitized output. Do not share private repository content, tokens or raw secrets.
+- **Current starter tasks:** [Python entry-point detection regression](https://github.com/VedrajSingh21/workee/issues/26) and [independent macOS installation smoke check](https://github.com/VedrajSingh21/workee/issues/27).
+- **Submit a focused change:** follow [CONTRIBUTING.md](CONTRIBUTING.md), keep the scope small, and include real test results. Please do not claim unsupported language or model capabilities.
+
+If you find a false positive or a confusing report, a small reproducible fixture or a clear improvement suggestion is valuable too.
+
