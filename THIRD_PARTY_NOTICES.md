@@ -1,6 +1,6 @@
 # Third-Party Notices and Dependencies
 
-Workee is licensed under the [MIT License](LICENSE) (`Copyright (c) 2026 Vedraj Singh`).
+Workee-authored source code and Core routing assets are licensed under the [MIT License](LICENSE) (`Copyright (c) 2026 Vedraj Singh`). The distributed experimental neural adapter is separately licensed under Apache-2.0, as documented below. Package metadata describes the combined distribution as `MIT AND Apache-2.0`; this does not relicense the Workee core or the adapter.
 
 This document summarizes the third-party packages declared in `pyproject.toml` and `requirements-ci.txt`. No incompatible copyleft code is bundled into `src/task_factory/`.
 
