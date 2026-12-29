@@ -132,7 +132,7 @@ The historical Click/Harbor benchmark pipeline remains available via legacy comm
 - [Installation](docs/INSTALLATION.md) · [CLI reference](docs/CLI_REFERENCE.md) · [Agentic workflow](docs/AGENTIC_WORKFLOW.md)
 - [Model card](docs/model/MODEL_CARD.md) · [Changelog](CHANGELOG.md)
 - [Contribution guide](CONTRIBUTING.md) · [Support](SUPPORT.md) · [Security](SECURITY.md)
-- [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+- [MIT license (Workee core)](LICENSE) · [Apache-2.0 license (neural adapter)](src/task_factory/model/artifacts/neural/LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 ## Contribute to Workee
 
