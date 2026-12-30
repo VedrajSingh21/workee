@@ -1071,8 +1071,10 @@ def main(argv: list[str] | None = None) -> int:
         from task_factory.agent import run_agent_repl
         try:
             cfg = load_config()
-        except Exception:
-            cfg = None
+        except ConfigurationError as exc:
+            print(f"CONFIGURATION ERROR: {exc}", file=sys.stderr)
+            print("Run workee config validate --legacy for configuration details.", file=sys.stderr)
+            return 1
         from task_factory.intelligence.llm_reviewer import select_cli_provider
         default_provider = select_cli_provider(default="workee-core")
         # Each configured provider chooses its own model; do not send a Gemini

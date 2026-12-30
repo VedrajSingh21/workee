@@ -60,6 +60,29 @@ def main() -> int:
 
         results["version"] = run("--version").strip()
         run("config", "validate")
+        run("help", "config", "validate")
+        run("help", "config", "typo", expected=1)
+        invalid = root / "invalid-config"
+        invalid.mkdir()
+        (invalid / ".taskfactory.toml").write_text("[task_factory\n", encoding="utf-8")
+        proc = subprocess.run([str(executable)], cwd=invalid, env=env,
+                              text=True, encoding="utf-8", capture_output=True,
+                              timeout=30, check=False, stdin=subprocess.DEVNULL)
+        require(proc.returncode == 1 and "CONFIGURATION ERROR:" in proc.stderr
+                and "config validate --legacy" in proc.stderr and "Traceback" not in proc.stderr,
+                "Bare workee should provide recovery guidance for malformed legacy configuration")
+        (invalid / ".workee.toml").write_text("[workee]\nmax_scan_files = 2\n", encoding="utf-8")
+        validated = json.loads(run("config", "validate", "--json", cwd=invalid))
+        require(validated["mode"] == "local" and validated["config"]["max_scan_files"] == 2,
+                "Local configuration precedence failed")
+        bad = json.loads(run("config", "validate", "--legacy", "--json", cwd=invalid, expected=1))
+        require(bad["mode"] == "legacy" and ".taskfactory.toml" in str(bad["errors"]),
+                "Legacy validation must report the selected malformed file")
+        (invalid / ".workee.toml").write_text("[workee\n", encoding="utf-8")
+        bad_local = json.loads(run("config", "validate", "--json", cwd=invalid, expected=1))
+        require(bad_local["mode"] == "local" and ".workee.toml" in str(bad_local["errors"]),
+                "Malformed local config must not fall back to legacy")
+        results["onboarding_errors"] = "Nested help and four config recovery checks passed"
         project = make_project("project")
         target = str(project)
         before = {p.name: p.read_bytes() for p in project.iterdir()}

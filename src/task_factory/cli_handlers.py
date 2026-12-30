@@ -19,6 +19,7 @@ from task_factory.intelligence.llm_reviewer import select_cli_provider
 from task_factory.config import (
     ConfigurationError,
     DEFAULT_CONFIG_FILES,
+    DEFAULT_WORKEE_CONFIG_FILES,
     TaskFactoryConfig,
     load_config,
     load_workee_config,
@@ -28,32 +29,24 @@ from task_factory.config import (
 
 def handle_help(argv: list[str], parser: argparse.ArgumentParser) -> int:
     """Handle `workee help [subcommand [nested]]`."""
-    if len(argv) <= 1:
-        parser.print_help()
-        return 0
-
-    cmd_target = argv[1]
-    subparser_choices = None
-    for action in parser._actions:
-        if isinstance(action, argparse._SubParsersAction):
-            subparser_choices = action.choices
-            break
-
-    if subparser_choices and cmd_target in subparser_choices:
-        target_parser = subparser_choices[cmd_target]
-        if len(argv) > 2:
-            nested_target = argv[2]
-            for subaction in target_parser._actions:
-                if isinstance(subaction, argparse._SubParsersAction):
-                    if nested_target in subaction.choices:
-                        subaction.choices[nested_target].print_help()
-                        return 0
-        target_parser.print_help()
-        return 0
-
-    avail = ", ".join(sorted(subparser_choices.keys())) if subparser_choices else "none"
-    print(f"ERROR: Unknown command '{cmd_target}'. Available commands: {avail}", file=sys.stderr)
-    return 1
+    target_parser = parser
+    for target in argv[1:]:
+        choices = next(
+            (action.choices for action in target_parser._actions
+             if isinstance(action, argparse._SubParsersAction)),
+            {},
+        )
+        if target not in choices:
+            available = ", ".join(sorted(choices)) or "none"
+            print(
+                f"ERROR: Unknown command '{target}' under {target_parser.prog}. "
+                f"Available commands: {available}",
+                file=sys.stderr,
+            )
+            return 1
+        target_parser = choices[target]
+    target_parser.print_help()
+    return 0
 
 
 def handle_scan_or_explain(args: argparse.Namespace, cfg_path: Optional[str]) -> int:
@@ -216,27 +209,31 @@ def handle_config_validate(args: argparse.Namespace, cfg_path: Optional[str]) ->
     # explicit legacy request or when a legacy config is actually selected.
     import tomllib
     legacy = bool(getattr(args, "legacy", False))
-    selected = Path(cfg_path) if cfg_path else next((p for p in DEFAULT_CONFIG_FILES if p.is_file()), None)
+    candidates = DEFAULT_CONFIG_FILES if legacy else DEFAULT_WORKEE_CONFIG_FILES + DEFAULT_CONFIG_FILES
+    selected = Path(cfg_path) if cfg_path else next((p for p in candidates if p.is_file()), None)
     if selected is not None and not legacy:
         try:
             config_data = tomllib.loads(selected.read_text(encoding="utf-8"))
             legacy = "workee" not in config_data or "task_factory" in config_data
         except (OSError, ValueError):
-            legacy = True  # preserve the canonical parse error
+            # A malformed preferred local file must be reported, not hidden by
+            # falling back to the unrelated legacy benchmark settings.
+            legacy = selected.name not in {p.name for p in DEFAULT_WORKEE_CONFIG_FILES}
+    selected_path = str(selected) if selected is not None else cfg_path
     if legacy:
-        is_valid, errors, cfg = validate_configuration(config_path=cfg_path)
-        cfg_source = (cfg.config_source if cfg else None) or cfg_path or "Default Settings"
+        is_valid, errors, cfg = validate_configuration(config_path=selected_path)
+        cfg_source = (cfg.config_source if cfg else None) or selected_path or "Default Settings"
         config_data_out = cfg.to_dict() if cfg else None
     else:
         try:
-            local_cfg = load_workee_config(config_path=cfg_path)
+            local_cfg = load_workee_config(config_path=selected_path)
             config_data_out = local_cfg.to_dict()
             cfg_source = local_cfg.config_source or "Default Settings"
             errors = []
             is_valid = True
         except ConfigurationError as exc:
             config_data_out = None
-            cfg_source = cfg_path or "Local Workee configuration"
+            cfg_source = selected_path or "Local Workee configuration"
             errors = [str(exc)]
             is_valid = False
     status_str = "VALID" if is_valid else "INVALID"

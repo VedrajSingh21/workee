@@ -18,7 +18,7 @@ The executable release gate includes actual installed-wheel tests on Linux and W
 
 Python **3.12** and Git 2.40+ are the verified baseline. Workee is not published to PyPI.
 
-**Download the tested alpha:** [Workee v0.1.0 release](https://github.com/VedrajSingh21/workee/releases/tag/v0.1.0) · [Python wheel](https://github.com/VedrajSingh21/workee/releases/download/v0.1.0/coding_task_factory-0.1.0-py3-none-any.whl). After downloading, run `python -m pip install coding_task_factory-0.1.0-py3-none-any.whl` in that folder and `workee --version`. Release notes include the verified scope and the wheel checksum.
+**Download the tested alpha:** [Workee v0.1.0 release](https://github.com/VedrajSingh21/workee/releases/tag/v0.1.0) · [Python wheel](https://github.com/VedrajSingh21/workee/releases/download/v0.1.0/coding_task_factory-0.1.0-py3-none-any.whl). See the [isolated installation steps](docs/INSTALLATION.md#1-install-the-tested-alpha) for Windows and Linux. Release notes include the verified scope and the wheel checksum. The released wheel is an alpha snapshot; later fixes on main are available only from source until a new release is published.
 
 **Or install from source:**
 
@@ -30,9 +30,11 @@ workee --version
 workee config validate
 ```
 
-On Windows, use `py -3.12 -m pip install .` if `python` is unavailable. For isolated global installation, see [Installation](docs/INSTALLATION.md).
+For Windows, Linux and users who prefer not to change global Python packages, follow [Installation](docs/INSTALLATION.md).
 
 ## The workflow
+
+Open a terminal in the project you intend to inspect (not the Workee installation folder). Start with a disposable copy or a clean Git checkout you trust. The first three commands below do not execute project code or write project files. Applying changes and running tests are separate decisions.
 
 ```bash
 # Investigate a trusted local checkout without modifying source
@@ -140,7 +142,7 @@ New contributors are welcome, including people who want to test the CLI or impro
 
 - **Start small:** browse [open good-first issues](https://github.com/VedrajSingh21/workee/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22). Each starter issue should explain a concrete problem and how to verify it.
 - **Try the CLI:** run `workee scan .`, `workee team .`, and `workee improve .` on a trusted disposable workspace. Report your OS, Python version, commit and actual sanitized output. Do not share private repository content, tokens or raw secrets.
-- **Current starter tasks:** [Python entry-point detection regression](https://github.com/VedrajSingh21/workee/issues/26) and [independent macOS installation smoke check](https://github.com/VedrajSingh21/workee/issues/27).
+- **Current starter tasks:** [independent macOS installation smoke check](https://github.com/VedrajSingh21/workee/issues/27). The [Python entry-point detection regression](https://github.com/VedrajSingh21/workee/issues/26) is already resolved on main; see the linked contribution for an example.
 - **Submit a focused change:** follow [CONTRIBUTING.md](CONTRIBUTING.md), keep the scope small, and include real test results. Please do not claim unsupported language or model capabilities.
 
 If you find a false positive or a confusing report, a small reproducible fixture or a clear improvement suggestion is valuable too.
