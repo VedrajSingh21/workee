@@ -1,4 +1,4 @@
-# Workee 0.1.0 — executable release boundary
+# Workee alpha — executable release boundary
 
 This milestone closes the local-first developer-intelligence workflow, not a production-grade autonomous coding platform. Every default command must run with an installed wheel and no model service.
 
@@ -12,7 +12,9 @@ Run `python scripts/verify_release.py` from the source checkout using the Python
 - Diff-scoped critical severity gate rejects a static fixture. Its unsafe source is never executed.
 - Shipped Core model evaluates 50/56 on the authored held-out routing dataset.
 
-The wheel smoke is now a required step in the existing Linux and Windows Python 3.12 CI matrix. A failed smoke is a failed CI job. The historical Click/Harbor tests remain separate.
+The 0.1.1 alpha patch candidate also checks package version consistency across the console aliases/help, recovery from malformed configuration and rejection of invalid nested help commands.
+
+The wheel smoke is a required step in the existing Linux and Windows Python 3.12 CI matrix. A failed smoke is a failed CI job. The historical Click/Harbor tests remain separate.
 
 ## External repository acceptance
 

@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.1.1] — Alpha patch candidate
+
+### Fixed
+- Python entry-point detection in repository reports (external contributor's PR #28).
+- Clear configuration recovery and consistent local-vs-legacy TOML selection; nested command-help typos return a failure status instead of silently showing unrelated help.
+- Release wheel metadata uses SPDX licensing and includes the required original license/notice files.
+
+### Added
+- Isolated first-time installation and troubleshooting guidance.
+- Installed-wheel onboarding failure checks; verify package metadata, executable aliases and help agree on the version.
+- Independent authored Core routing challenge report, with separate coverage and selective-accuracy results. The shipped model and its original held-out benchmark are unchanged.
+
+This is a local-first pre-release; it is not a production-ready autonomous coding tool. See the [release boundary](docs/RELEASE_READINESS.md) for product limits.
+
 ## Executable local-first release milestone (2026-12-24)
 
 - Default CTO uses the trained local Core router; documented exact read-only aliases and single-prompt CTO mode.

@@ -18,7 +18,7 @@ The executable release gate includes actual installed-wheel tests on Linux and W
 
 Python **3.12** and Git 2.40+ are the verified baseline. Workee is not published to PyPI.
 
-**Download the tested alpha:** [Workee v0.1.0 release](https://github.com/VedrajSingh21/workee/releases/tag/v0.1.0) · [Python wheel](https://github.com/VedrajSingh21/workee/releases/download/v0.1.0/coding_task_factory-0.1.0-py3-none-any.whl). See the [isolated installation steps](docs/INSTALLATION.md#1-install-the-tested-alpha) for Windows and Linux. Release notes include the verified scope and the wheel checksum. The released wheel is an alpha snapshot; later fixes on main are available only from source until a new release is published.
+**Download a tested alpha:** [Official Workee releases](https://github.com/VedrajSingh21/workee/releases). Choose the newest published alpha, not the automatically generated source archive, and download its Python wheel. See the [isolated installation steps](docs/INSTALLATION.md#1-install-the-tested-alpha) for Windows and Linux. Release notes include the exact verified scope and wheel checksum. The released wheel is a snapshot; newer fixes on main are available only from source until a new release is published.
 
 **Or install from source:**
 

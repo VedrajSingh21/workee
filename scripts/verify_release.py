@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from importlib.metadata import version
 import os
 from pathlib import Path
 import subprocess
@@ -58,7 +59,21 @@ def main() -> int:
             (path / "calc.py").write_text("import os\n\ndef add(a: int, b: int) -> int:\n    return a + b\n", encoding="utf-8")
             return path
 
+        expected_version = tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+        installed_version = version("coding-task-factory")
+        require(installed_version == expected_version, "Installed distribution version differs from source")
         results["version"] = run("--version").strip()
+        require(results["version"] == f"workee {expected_version}", "Workee command version differs from installed metadata")
+        for alias in ("repomind", "task-factory"):
+            alias_executable = executable.with_name(alias + (".exe" if os.name == "nt" else ""))
+            proc = subprocess.run([str(alias_executable), "--version"], cwd=root, env=env,
+                                  text=True, encoding="utf-8", capture_output=True,
+                                  timeout=30, check=False, stdin=subprocess.DEVNULL)
+            require(proc.returncode == 0 and proc.stdout.strip() == f"{alias} {expected_version}",
+                    f"{alias} alias version differs from installed metadata")
+        require(f"RepoMind v{expected_version}" in run("--help"), "Help version differs from installed metadata")
+        results["version_consistency"] = "Wheel metadata, all three aliases and help match"
+
         run("config", "validate")
         run("help", "config", "validate")
         run("help", "config", "typo", expected=1)
