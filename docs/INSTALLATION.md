@@ -7,12 +7,44 @@ Backward-compatible aliases: `repomind`, `task-factory`
 
 ---
 
-## 1. System Requirements
+## 1. Install the tested alpha
 
-- **Operating System:** Windows 10/11 (64-bit), macOS 12+ (Apple Silicon or Intel), or Linux (Ubuntu 22.04+, Debian 12+, Fedora 38+, Arch)
-- **Python Version:** Python 3.12 or newer
-- **Git:** Git 2.30+ installed and available on system PATH
-- **Recommended Package Manager:** [`pipx`](https://pypa.github.io/pipx/) (for globally isolated command installation)
+The verified baseline is Python **3.12** and Git **2.40+**, on Windows and Linux. macOS and other Python versions may work, but are not independently certified. Use an isolated virtual environment; no admin permissions, AI credentials, or pipx are required. An internet connection is needed to download the wheel and its Python dependencies.
+
+1. Download the wheel from the [official GitHub v0.1.0 release](https://github.com/VedrajSingh21/workee/releases/tag/v0.1.0). Workee is not published to PyPI. The release is a snapshot, not the latest main branch.
+2. Open a terminal in your downloads directory. Compare its SHA-256 with the release notes before installing.
+
+**Windows (PowerShell):**
+
+```powershell
+py -3.12 --version
+git --version
+Get-FileHash .\coding_task_factory-0.1.0-py3-none-any.whl -Algorithm SHA256
+py -3.12 -m venv workee-env
+.\workee-env\Scripts\python.exe -m pip install .\coding_task_factory-0.1.0-py3-none-any.whl
+.\workee-env\Scripts\workee.exe --version
+.\workee-env\Scripts\workee.exe --help
+.\workee-env\Scripts\workee.exe config validate
+```
+
+**Linux (Bash):**
+
+```bash
+python3.12 --version
+git --version
+sha256sum coding_task_factory-0.1.0-py3-none-any.whl
+python3.12 -m venv workee-env
+./workee-env/bin/python -m pip install ./coding_task_factory-0.1.0-py3-none-any.whl
+./workee-env/bin/workee --version
+./workee-env/bin/workee --help
+./workee-env/bin/workee config validate
+```
+
+These commands work without activating the environment or changing PowerShell execution policy. If the Python launcher or Git is missing, install Python 3.12 or Git from their official distributions first. If Linux lacks the venv module, install the matching Python 3.12 venv package using your distribution's package manager.
+
+To use the short `workee` command, activate the environment where permitted (PowerShell: `.\workee-env\Scripts\Activate.ps1`; Bash: `source workee-env/bin/activate`). Otherwise invoke the executable using its absolute path. Navigate to the project you want to inspect, then run `workee scan .`, `workee team .`, or `workee improve .` (preview only). Never run project tests just to inspect an untrusted repository.
+
+To test current source instead of the alpha wheel, clone the repository and replace the wheel filename in the pip install command with the path to the clone. Keep the alpha and source environments separate. See the [support guide](../SUPPORT.md) for troubleshooting.
 
 ---
 
@@ -64,7 +96,7 @@ cd workee
 pipx install .
 
 # 3. Optional: Install with Gemini AI support
-pipx install .[agent]
+pipx install ".[agent]"
 ```
 
 Verify that the commands are accessible globally:
@@ -136,7 +168,7 @@ workee config validate
 
 # Inspect a trusted project
 workee team .
-workee improve .
+workee improve .  # Read-only proposal
 workee cto . --prompt "team audit"
 
 # Optional historical Click benchmark validation
