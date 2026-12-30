@@ -110,7 +110,7 @@ def test_help_subcommands(capsys):
     code_main = main(["help"])
     out_main = capsys.readouterr().out
     assert code_main == 0
-    assert "RepoMind v0.1.0" in out_main
+    assert "RepoMind v0.1.1" in out_main
     assert "PRACTICAL EXAMPLES:" in out_main
 
     # Specific subcommand help
@@ -137,7 +137,7 @@ def test_version_output(capsys):
         main(["--version"])
     assert exc.value.code == 0
     out = capsys.readouterr().out
-    assert "0.1.0" in out
+    assert "0.1.1" in out
 
 
 def test_workee_branding_aliases_and_env_provider(monkeypatch, capsys):

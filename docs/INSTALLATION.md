@@ -11,17 +11,19 @@ Backward-compatible aliases: `repomind`, `task-factory`
 
 The verified baseline is Python **3.12** and Git **2.40+**, on Windows and Linux. macOS and other Python versions may work, but are not independently certified. Use an isolated virtual environment; no admin permissions, AI credentials, or pipx are required. An internet connection is needed to download the wheel and its Python dependencies.
 
-1. Download the wheel from the [official GitHub v0.1.0 release](https://github.com/VedrajSingh21/workee/releases/tag/v0.1.0). Workee is not published to PyPI. The release is a snapshot, not the latest main branch.
-2. Open a terminal in your downloads directory. Compare its SHA-256 with the release notes before installing.
+1. Download the wheel attached to the newest published alpha on the [official GitHub Releases page](https://github.com/VedrajSingh21/workee/releases). Workee is not published to PyPI. The release is a snapshot, not the latest main branch.
+2. Open a terminal in your downloads directory. Set the version variable to the exact version of the wheel you downloaded (the commands below use 0.1.1 as an example; for the previous alpha use 0.1.0). Compare its SHA-256 with the release notes before installing.
 
 **Windows (PowerShell):**
 
 ```powershell
 py -3.12 --version
 git --version
-Get-FileHash .\coding_task_factory-0.1.0-py3-none-any.whl -Algorithm SHA256
+$Version = "0.1.1" # Use the version from the downloaded wheel
+$Wheel = ".\coding_task_factory-${Version}-py3-none-any.whl"
+Get-FileHash $Wheel -Algorithm SHA256
 py -3.12 -m venv workee-env
-.\workee-env\Scripts\python.exe -m pip install .\coding_task_factory-0.1.0-py3-none-any.whl
+.\workee-env\Scripts\python.exe -m pip install $Wheel
 .\workee-env\Scripts\workee.exe --version
 .\workee-env\Scripts\workee.exe --help
 .\workee-env\Scripts\workee.exe config validate
@@ -32,9 +34,11 @@ py -3.12 -m venv workee-env
 ```bash
 python3.12 --version
 git --version
-sha256sum coding_task_factory-0.1.0-py3-none-any.whl
+version=0.1.1 # Use the version from the downloaded wheel
+wheel="./coding_task_factory-${version}-py3-none-any.whl"
+sha256sum "$wheel"
 python3.12 -m venv workee-env
-./workee-env/bin/python -m pip install ./coding_task_factory-0.1.0-py3-none-any.whl
+./workee-env/bin/python -m pip install "$wheel"
 ./workee-env/bin/workee --version
 ./workee-env/bin/workee --help
 ./workee-env/bin/workee config validate
@@ -102,7 +106,7 @@ pipx install ".[agent]"
 Verify that the commands are accessible globally:
 ```bash
 workee --version
-# Output: workee 0.1.0 (or repomind 0.1.0 / task-factory 0.1.0)
+# Output: workee 0.1.1 (or the version in your checkout)
 
 repomind --version
 task-factory --version

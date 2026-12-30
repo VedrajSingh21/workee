@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import tomllib
 from email.parser import BytesParser
 from pathlib import Path
 from zipfile import ZipFile
@@ -28,6 +29,10 @@ def check(wheel: Path) -> None:
         require(len(metadata_path) == 1, "Expected exactly one wheel METADATA file")
         metadata = BytesParser().parsebytes(archive.read(metadata_path[0]))
         require(metadata["Name"] == "coding-task-factory", "Unexpected distribution name")
+        expected_version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+        require(metadata["Version"] == expected_version, "Wheel version differs from source project metadata")
+        require(wheel.name == f"coding_task_factory-{expected_version}-py3-none-any.whl", "Wheel filename differs from source version")
+
         require(metadata["License-Expression"] == "MIT AND Apache-2.0", "Missing SPDX license expression")
         require(metadata["License"] is None, "Found legacy license metadata")
         require(not any(c.startswith("License ::") for c in metadata.get_all("Classifier", [])),
@@ -42,7 +47,7 @@ def check(wheel: Path) -> None:
         adapter = "task_factory/model/artifacts/neural/"
         for file in ("LICENSE", "NOTICE", "adapter_model.safetensors"):
             require(adapter + file in names, f"Missing neural adapter file: {file}")
-    print(f"Validated SPDX expression and {len(LICENSE_FILES)} license files in {wheel.name}")
+    print(f"Validated version, SPDX expression and {len(LICENSE_FILES)} license files in {wheel.name}")
 
 
 def main() -> None:

@@ -63,10 +63,10 @@ from task_factory.validation import (
 )
 
 
-REPOMIND_VERSION = "0.1.0"
+REPOMIND_VERSION = "0.1.1"
 
-REPOMIND_DESCRIPTION = """
-Workee (RepoMind v0.1.0) — Local-first developer intelligence CLI
+REPOMIND_DESCRIPTION = f"""
+Workee (RepoMind v{REPOMIND_VERSION}) — Local-first developer intelligence CLI
 Inspect repositories, coordinate four specialist agents, preview exact
 improvements, and apply/test reviewed changes in a trusted local checkout.
 The local trained routing model is the default CTO backend. Public GitHub
