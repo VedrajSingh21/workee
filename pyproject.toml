@@ -46,7 +46,7 @@ agent = [
 neural = [
     "torch>=2.7,<2.8",
     "transformers>=4.51,<4.52",
-    "peft>=0.15,<0.16",
+    "peft>=0.15,<0.23",
     "safetensors>=0.5,<0.6",
 ]
 dev = [
